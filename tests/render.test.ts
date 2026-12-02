@@ -423,6 +423,114 @@ describe('render', () => {
     assert.match(out, /one day:7%/);
   });
 
+  // ─── fitting the main line to the terminal width ───
+
+  describe('main line width', () => {
+    const H = 3_600_000, D = 86_400_000;
+    const rich = (): RenderData => makeData({
+      model: 'Fable 5.2', modelVariant: '1M', contextPercent: 17, thinkingDepth: 'xhigh',
+      fiveHourPercent: 62, fiveHourResetsAt: Date.now() + 3.1 * H,
+      sevenDayPercent: 35, sevenDayResetsAt: Date.now() + 4.1 * D,
+      topModel: { name: 'Fable', percent: 51, resetsAt: Date.now() + 4.1 * D },
+      workspace: { name: 'cc-hud', branch: 'feature/agent-layout', dirty: true },
+    });
+    const main = (columns?: number | null, data = rich()) => strip(render(data, columns)).split('\n')[0];
+    const FULL = '[Fable 5.2 · XHigh] █▊░░░░░░░░ 17% (1M) │ 5h:62% (3.1h) │ 7d:35% (4.1d) │ Fable:51% │ cc-hud · feature/agent-layout*'; // 116 columns
+
+    it('draws everything when the width is unknown or sufficient', () => {
+      for (const columns of [undefined, null, NaN, 0, -5, 124, 300]) assert.equal(main(columns), FULL, String(columns));
+    });
+
+    it('gives up countdowns first: 7d, then 5h', () => {
+      // 8 columns are reserved, so 123 leaves 115 — one short of the full line
+      assert.equal(main(123), '[Fable 5.2 · XHigh] █▊░░░░░░░░ 17% (1M) │ 5h:62% (3.1h) │ 7d:35% │ Fable:51% │ cc-hud · feature/agent-layout*');
+      assert.equal(main(110), '[Fable 5.2 · XHigh] █▊░░░░░░░░ 17% (1M) │ 5h:62% │ 7d:35% │ Fable:51% │ cc-hud · feature/agent-layout*');
+    });
+
+    it('then narrows the bar, and finally leaves the bare percentage', () => {
+      assert.equal(main(105), '[Fable 5.2 · XHigh] ▉░░░░ 17% (1M) │ 5h:62% │ 7d:35% │ Fable:51% │ cc-hud · feature/agent-layout*');
+      assert.equal(main(104), '[Fable 5.2 · XHigh] 17% (1M) │ 5h:62% │ 7d:35% │ Fable:51% │ cc-hud · feature/agent-layout*');
+      // Unknown usage keeps its em-dash, with or without the track
+      const unknown = { ...rich(), contextPercent: null };
+      assert.ok(main(104, unknown).startsWith('[Fable 5.2 · XHigh] ░░░░░ —% (1M) │'));
+      assert.ok(main(103, unknown).startsWith('[Fable 5.2 · XHigh] —% (1M) │'));
+    });
+
+    it('then cuts the middle of a long branch name, only as far as needed', () => {
+      assert.equal(main(96), '[Fable 5.2 · XHigh] 17% (1M) │ 5h:62% │ 7d:35% │ Fable:51% │ cc-hud · feature/…t-layout*');
+      assert.equal(main(91), '[Fable 5.2 · XHigh] 17% (1M) │ 5h:62% │ 7d:35% │ Fable:51% │ cc-hud · featur…ayout*');
+    });
+
+    it('then drops the (1M) variant, then the top-model gauge, then the branch', () => {
+      assert.equal(main(90), '[Fable 5.2 · XHigh] 17% │ 5h:62% │ 7d:35% │ Fable:51% │ cc-hud · feature/…-layout*');
+      assert.equal(main(76), '[Fable 5.2 · XHigh] 17% │ 5h:62% │ 7d:35% │ cc-hud · feature…layout*');
+      assert.equal(main(60), '[Fable 5.2 · XHigh] 17% │ 5h:62% │ 7d:35% │ cc-hud');
+    });
+
+    it('takes back earlier cuts once dropping a segment has made room', () => {
+      // The gauge has to go; with it gone the variant returns and the branch grows
+      assert.equal(main(85), '[Fable 5.2 · XHigh] 17% (1M) │ 5h:62% │ 7d:35% │ cc-hud · feature/a…t-layout*');
+      // The branch cannot fit even cut, so it goes and the gauge returns
+      assert.equal(main(70), '[Fable 5.2 · XHigh] 17% │ 5h:62% │ 7d:35% │ Fable:51% │ cc-hud');
+    });
+
+    it('drops the depth and the workspace last', () => {
+      assert.equal(main(50), '[Fable 5.2] 17% │ 5h:62% │ 7d:35% │ cc-hud');
+      assert.equal(main(41), '[Fable 5.2] 17% │ 5h:62% │ 7d:35%');
+    });
+
+    it('never drops the model, the context percentage or the 5h / 7d / spend figures', () => {
+      const data = { ...rich(), spendLimit: { percent: 24, resetsAt: Date.now() + 3 * D, usedUsd: 12, limitUsd: 50 } };
+      assert.equal(main(12, data), '[Fable 5.2] 17% │ 5h:62% │ 7d:35% │ spend:$12/$50');
+    });
+
+    it('always fits when the terminal can hold the minimum', () => {
+      const data = {
+        ...rich(),
+        spendLimit: { percent: 24, resetsAt: Date.now() + 3 * D, usedUsd: 12, limitUsd: 50 },
+        extraLimits: [{ label: 'one day', percent: 7, resetsAt: Date.now() + 5 * H }],
+        workspace: { name: 'a-rather-long-project-folder', branch: 'feature/agent-layout-rework', dirty: null },
+        extra: '¥13.44',
+      };
+      const width = (line: string) => Array.from(line).length;
+      const full = main(null, data);
+      const minimum = width(main(1, data));
+      for (let columns = minimum + 8; columns <= width(full) + 12; columns++) {
+        const w = width(main(columns, data));
+        assert.ok(w <= columns - 8, `${w} columns drawn in a ${columns}-column terminal`);
+        // No step gives up more than the widest segment, so the line never
+        // collapses far below what the terminal could show
+        assert.ok(w >= Math.min(width(full), columns - 8) - 16, `only ${w} columns drawn in a ${columns}-column terminal`);
+      }
+      assert.equal(main(width(full) + 8, data), full);
+      assert.notEqual(main(width(full) + 7, data), full);
+    });
+
+    it('drops unknown windows before the top-model gauge, and the extra segment last', () => {
+      const data = { ...rich(), workspace: null, extraLimits: [{ label: 'one day', percent: 7, resetsAt: null }], extra: '¥13.44' };
+      assert.equal(main(90, data), '[Fable 5.2 · XHigh] 17% (1M) │ 5h:62% │ 7d:35% │ Fable:51% │ one day:7% │ ¥13.44');
+      assert.equal(main(75, data), '[Fable 5.2 · XHigh] 17% (1M) │ 5h:62% │ 7d:35% │ Fable:51% │ ¥13.44');
+      assert.equal(main(62, data), '[Fable 5.2 · XHigh] 17% │ 5h:62% │ 7d:35% │ ¥13.44');
+      assert.equal(main(50, data), '[Fable 5.2] 17% │ 5h:62% │ 7d:35% │ ¥13.44');
+      assert.equal(main(40, data), '[Fable 5.2] 17% │ 5h:62% │ 7d:35%');
+    });
+
+    it('counts CJK characters as two columns', () => {
+      const data = { ...rich(), topModel: null, workspace: { name: '状态栏插件项目', branch: 'main', dirty: false } };
+      // 58 characters, but the seven wide ones make it 65 columns
+      const line = '[Fable 5.2 · XHigh] 17% │ 5h:62% │ 7d:35% │ 状态栏插件项目 · main';
+      assert.equal(main(73, data), line);
+      assert.notEqual(main(72, data), line);
+    });
+
+    it('fits the same way with or without agents', () => {
+      const agents = [{ id: '1', type: 'Explore', model: 'haiku', status: 'running' as const }];
+      for (const columns of [null, 123, 96, 70, 41]) {
+        assert.equal(main(columns, { ...rich(), agents }), main(columns));
+      }
+    });
+  });
+
   // ─── hardening: control characters / NaN / unknown git status ───
 
   it('strips control characters from free-text fields so they cannot add lines', () => {

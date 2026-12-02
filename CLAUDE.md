@@ -26,7 +26,7 @@ src/
   index.ts                  — 入口：stdin → 解析 → 渲染 → stdout（全程只写一次 stdout；异常和 2s 超时路径都输出仅含 stdin 数据的行；读 COLUMNS 环境变量得到终端宽度传给 render）
   stdin.ts                  — 解析 stdin JSON（非普通对象一律视为 {}）
   transcript.ts             — 思考深度（effort）来自 transcript 尾部 64KB；活跃 agent 来自 <session>/subagents/agent-*.meta.json（Claude Code 异步启动 agent 时写入，结束时标 finished；15 分钟无心跳视为死亡），旧版同步 agent 仍走 transcript；每个 agent 的实际模型 / 深度读它自己的 agent-*.jsonl（api-request 的 params.model / output_config.effort 或 assistant 行；尾部 64KB 优先，读不到再读头部 256KB；meta.pickedEffortModel 是父会话模型，不能用）
-  render.ts                 — 紧凑渲染（1/8 精度进度条 + ANSI 颜色；自由文本先剥控制字符）。主行不含 agent；有 agent 运行时在主行后加 `\n` 输出第二行 `◐ General×3 · Explore×2 [Haiku 5.5·Med] · Plan [Low] +2`：整行一个 ◐、条目间 ` · `；啰嗦的内置类型用别名（general-purpose → General、claude-code-guide → Guide、web-fetch → Fetch、statusline-setup → Statusline），去掉插件命名空间，首字母大写，24 字符上限；标签只写与主会话不同的部分（模型和深度都相同不显示，仅深度不同只写深度，无模型 / inherit 视为主会话模型）；同名 + 同标签合并 ×N；宽度预算 = COLUMNS − 8（Claude Code 两侧留白 4 + setup 写的 padding 2×2），读不到 COLUMNS 按 100 列，放不下的折叠成 +N，第一条必显示
+  render.ts                 — 紧凑渲染（1/8 精度进度条 + ANSI 颜色；自由文本先剥控制字符）。主行不含 agent；有 agent 运行时在主行后加 `\n` 输出第二行 `◐ General×3 · Explore×2 [Haiku 5.5·Med] · Plan [Low] +2`：整行一个 ◐、条目间 ` · `；啰嗦的内置类型用别名（general-purpose → General、claude-code-guide → Guide、web-fetch → Fetch、statusline-setup → Statusline），去掉插件命名空间，首字母大写，24 字符上限；标签只写与主会话不同的部分（模型和深度都相同不显示，仅深度不同只写深度，无模型 / inherit 视为主会话模型）；同名 + 同标签合并 ×N；宽度预算 = COLUMNS − 8（Claude Code 两侧留白 4 + setup 写的 padding 2×2），读不到 COLUMNS 按 100 列，放不下的折叠成 +N，第一条必显示。主行按同一预算收缩（fitMainLine）：按 SHRINK 顺序逐步放弃直到放得下——次要限额的倒计时 → 7d 倒计时 → 5h 倒计时 → 进度条 10 格变 5 格 → 只留百分比 → 分支名中间截断（≥ 12 字符）→ 目录名同理 → (1M) → 未知限额窗口 → 顶级模型周用量 → 分支 → 深度 → 工作区 → extra；然后从后往前把其实不需要的步骤收回（最有价值的先），仍被截断的名字长到剩余空间；模型名、上下文百分比、5h / 7d / spend 百分比永不丢；宽度按显示列算（CJK / emoji 算 2 列）；读不到 COLUMNS 时主行完整输出
   model.ts                  — 模型名美化（claude-opus-4-7[1m] → Opus 4.7 (1M)）
   git.ts                    — 工作区段：目录名 + 分支 + 脏标记（800ms 预算，--no-optional-locks；status 失败 = 未知，不当 clean）
   claude.ts                 — 顶级模型周用量（OAuth usage API）：tick 只读缓存，网络全在 refresh.ts
@@ -74,6 +74,7 @@ Codex（仅显式命令，与 tick 无关）：cc-hud <action> codex → 临时 
 - **2s 硬超时** — setTimeout + unref()，超时先输出仅含 stdin 数据的行再退出，不阻塞 Claude Code 也不留空白；第三方采集器的 inline fetch 预算 1.2s，超时只丢该段不丢整行，失败后 30s 冷却不每 tick 重试
 - **只写一次 stdout** — Claude Code 把 stdout 的每一行都显示成状态栏的一行，所以唯一允许的第二行是 render 输出的 agent 行（仅 agent 运行时）；主行在有无 agent 时完全相同；emit 用 writeSync 同步写（macOS / Windows 的管道是异步的，超时路径紧接着 exit），异常路径输出 stdin 能算出的部分，最差 `[Claude]`
 - **所有 IO try-catch** — 失败静默降级，不崩溃
+- **按终端宽度收缩** — 宽度只来自 COLUMNS 环境变量（Claude Code 为状态栏命令设置；进程没有 TTY，不要用 stty / tput）；新增段要在 render.ts 的 SHRINK 里排位置
 - **tick 内零网络（官方后端）** — claude.ts 只读缓存，网络请求全部由 detached 刷新子进程完成；OAuth usage 接口的 WAF 会 403 拦截 Node TLS 指纹，需 curl 回退（2026-07 实测）
 
 ## Codex CLI 原生 footer 预设

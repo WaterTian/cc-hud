@@ -87,6 +87,15 @@ command output and nonzero exit codes on failure.
   on internal errors (the fallback line) and at the hard timeout (the stdin-only line: model,
   context, limits, no collector segments). It is one line, or two while subagents run (the
   agent line; Claude Code shows each stdout line as a status-bar row). Nothing else may add a line.
+- **Width**: with `COLUMNS` set, the main line is fitted to `COLUMNS − 8` (`fitMainLine` in
+  `src/render.ts`). Shrink steps are applied in order until it fits — countdowns of the top-model /
+  spend / unknown windows, 7d countdown, 5h countdown, bar 10 → 5 cells, bar → bare percentage,
+  branch name cut in the middle (≥ 12 chars), folder name likewise, `(1M)`, unknown windows,
+  top-model gauge, branch, depth, workspace, extra — then every earlier step that is not needed
+  after all is taken back, most valuable first, and a name that stays cut grows into the room left.
+  Never dropped: model, context percentage, 5h / 7d / spend figures; a terminal too narrow even for
+  those gets that minimum and Claude Code truncates it. Widths count CJK / emoji as two columns.
+  Without `COLUMNS` nothing is shortened.
 - **Timing**: ~30 ms typical. Hard exit at 2 s (`setTimeout(...).unref()` in `src/index.ts`);
   git calls 800 ms each; inline third-party fetches 1.2 s. A slow source only drops its own segment.
 - **No persistent state** in the process; one fresh process per tick.
@@ -119,7 +128,7 @@ collectors have no switch; they only run when `ANTHROPIC_BASE_URL` matches their
 | --- | --- |
 | `CLAUDE_CONFIG_DIR` | Claude Code's config dir (default `~/.claude`): credentials, `installed_plugins.json`, launcher location |
 | `CC_HUD_NO_REFRESH=1` | Never spawn the refresher (no network at all on the official backend) |
-| `COLUMNS` | Terminal width, set by Claude Code for the statusline command. Sizes the agent line only (`COLUMNS − 8`: 4 for Claude Code's side spacing, 4 for the `padding: 2` setup writes). Unset / not a positive integer → 100 columns |
+| `COLUMNS` | Terminal width, set by Claude Code for the statusline command. Both lines are fitted to `COLUMNS − 8` (4 for Claude Code's side spacing, 4 for the `padding: 2` setup writes): the main line through the shrink order under [Runtime contract](#runtime-contract), the agent line by folding entries into `+N`. Unset / not a positive integer → main line in full, agent line up to 100 columns |
 | `CC_HUD_EXTRA_FILE=<path>` | Show the file's first line as the extra segment (beats DeepSeek / GLM) |
 | `CC_HUD_CURL=<path>` | curl binary for proxied requests and the WAF fallback (default `curl`) |
 | `HTTPS_PROXY` / `https_proxy` / `ALL_PROXY` / `all_proxy` | Refresher goes through curl only (native `fetch` ignores proxies, so it is skipped rather than leak the token) |
@@ -240,6 +249,7 @@ or model requests); it needs a local Codex ≥ 0.166.0.
 5. **Free text is untrusted** — anything from stdin, the transcript, git or an API passes through `clean()` in `src/render.ts`.
 6. **Zero dependencies, Node ≥ 18 at runtime** — Node built-ins only; no Node 22-only APIs in `src/`.
 7. **The main line is the same with or without agents** — agents only ever add the second line; they never take width from, or reorder, the first.
+8. **Shortening is driven by `COLUMNS` only** — without it the line is drawn in full. New segments need a place in `SHRINK` (`src/render.ts`); the model, the context percentage and the 5h / 7d / spend figures have none on purpose.
 7. **`dist/` is committed** — run `npm test` (which builds) and commit `dist/` with the source change.
 8. **Secrets stay out of argv and logs** — curl gets its config on stdin; tokens are never written to the cache.
 9. **Codex config is written only by the explicit `codex` commands** — three `tui.*` keys through `config/batchWrite` with `expectedVersion`, never by editing TOML text, never from a statusline tick. Every write is re-read and verified; every "ours vs. user-edited" decision errs on the side of leaving the user's value alone.

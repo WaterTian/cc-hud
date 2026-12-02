@@ -27,7 +27,7 @@ const FALLBACK = {
 let partial = FALLBACK;
 // Hard timeout — never block Claude Code, never leave the bar blank
 const TIMEOUT_MS = 2000;
-setTimeout(() => { emit(render(partial)); process.exit(0); }, TIMEOUT_MS).unref();
+setTimeout(() => { emit(render(partial, terminalColumns())); process.exit(0); }, TIMEOUT_MS).unref();
 // Exactly one stdout write per tick — every extra row shows up in the status
 // bar, so the only second line ever written is render()'s agent line.
 // Written synchronously: a pipe is async on macOS / Windows and the timeout
@@ -182,7 +182,7 @@ async function main() {
 }
 main().catch(() => {
     try {
-        emit(render(partial));
+        emit(render(partial, terminalColumns()));
     }
     catch { /* nothing left to do */ }
 });

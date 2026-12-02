@@ -3,7 +3,8 @@
 //   [model · depth] context-bar │ 5h │ 7d │ top-model │ spend │ … │ folder · branch │ extra
 // plus, only while subagents run, a second line listing them:
 //   ◐ General×3 · Explore×2 [Haiku 5.5·Med] · Plan [Low]
-// Missing data drops its segment — the bar never shows a fake 0.
+// Missing data drops its segment — the bar never shows a fake 0. When the
+// terminal width is known, both lines are made to fit it (see fitMainLine).
 import { shortModelName } from './model.js';
 import type { RenderData } from './types.js';
 
@@ -60,18 +61,45 @@ function cap(s: string, max: number): string {
   return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : s;
 }
 
-function progressBar(percent: number | null): string {
+// Same, but keeping both ends: "feature/agent-layout" → "featur…ayout".
+// A branch or folder name is told apart by its tail as often as by its head.
+function capMiddle(s: string, max: number): string {
+  const chars = Array.from(s);
+  if (chars.length <= max) return s;
+  const head = Math.ceil((max - 1) / 2);
+  const tail = max - 1 - head;
+  return chars.slice(0, head).join('') + '…' + (tail > 0 ? chars.slice(-tail).join('') : '');
+}
+
+// Terminal columns a string occupies: ANSI colors take none, East Asian wide
+// characters and emoji take two (a CJK folder or branch name, a ¥ balance).
+function displayWidth(s: string): number {
+  let w = 0;
+  for (const ch of s.replace(/\x1b\[[0-9;]*m/g, '')) {
+    const c = ch.codePointAt(0)!;
+    const wide =
+      (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) ||
+      (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe4f) || (c >= 0xff00 && c <= 0xff60) ||
+      (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x1f300 && c <= 0x1faff) || (c >= 0x20000 && c <= 0x3fffd);
+    w += wide ? 2 : 1;
+  }
+  return w;
+}
+
+// `cells` wide; 0 leaves just the percentage (narrow terminals).
+function progressBar(percent: number | null, cells = BAR_WIDTH): string {
+  const gap = cells > 0 ? ' ' : '';
   // null = current_usage not yet populated (start of session or just after /compact)
   // — render an empty track + dim em-dash so it doesn't look like context reset.
   if (percent === null || !Number.isFinite(percent)) {
-    return `${SURFACE}${TRACK_CHAR.repeat(BAR_WIDTH)}${RESET} ${OVERLAY}—%${RESET}`;
+    return `${SURFACE}${TRACK_CHAR.repeat(cells)}${RESET}${gap}${OVERLAY}—%${RESET}`;
   }
 
   const clamped = Math.max(0, Math.min(100, percent));
-  const total = (clamped / 100) * BAR_WIDTH;
+  const total = (clamped / 100) * cells;
   const full = Math.floor(total);
   const frac = Math.round((total - full) * 8);
-  const empty = BAR_WIDTH - full - (frac > 0 ? 1 : 0);
+  const empty = cells - full - (frac > 0 ? 1 : 0);
 
   const c = color(clamped);
   const bar =
@@ -81,7 +109,7 @@ function progressBar(percent: number | null): string {
     TRACK_CHAR.repeat(Math.max(0, empty)) +
     RESET;
 
-  return `${bar} ${c}${clamped}%${RESET}`;
+  return `${bar}${gap}${c}${clamped}%${RESET}`;
 }
 
 function countdownColor(ms: number): string {
@@ -197,7 +225,7 @@ function agentLine(agents: RenderData['agents'], sessionModel: string, sessionEf
   for (const g of groups.values()) {
     const count = g.count > 1 ? `×${g.count}` : '';
     const tag = g.tag.length > 0 ? ` [${g.tag.join('·')}]` : '';
-    const cols = Array.from(`${g.type}${count}${tag}`).length + (parts.length > 0 ? 3 : 0);
+    const cols = displayWidth(`${g.type}${count}${tag}`) + (parts.length > 0 ? 3 : 0);
     // Leave room for the " +N" that folding the rest would add
     const room = maxWidth - (parts.length + 1 < groups.size ? 2 + String(agents.length).length : 0);
     if (hidden > 0 || (parts.length > 0 && width + cols > room)) {
@@ -221,59 +249,163 @@ function sameReset(a: number | null, b: number | null): boolean {
   return a != null && b != null && Math.abs(a - b) < 60_000;
 }
 
-// `columns` is the terminal width when Claude Code reports it (COLUMNS). It
-// only sizes the agent line; 8 columns are held back for Claude Code's own
-// side spacing (4) and the `padding: 2` that /cc-hud:setup configures.
-export function render(data: RenderData, columns?: number | null): string {
+// How much of the main line is drawn. Everything starts at full; SHRINK
+// gives it up step by step on a terminal too narrow for the whole line.
+interface Fit {
+  countdowns: 0 | 1 | 2 | 3; // reset countdowns: 3 all · 2 only 5h + 7d · 1 only 5h · 0 none
+  bar: number;               // context bar cells; 0 = percentage only
+  branchMax: number;         // longest branch / folder name before a middle ellipsis
+  folderMax: number;
+  extraLimits: boolean;      // rate windows without a dedicated slot
+  topModel: boolean;
+  branch: boolean;
+  variant: boolean;          // (1M)
+  depth: boolean;
+  workspace: boolean;
+  extra: boolean;
+}
+
+const FULL: Fit = {
+  countdowns: 3, bar: BAR_WIDTH, branchMax: Infinity, folderMax: Infinity,
+  extraLimits: true, topModel: true, branch: true, variant: true, depth: true, workspace: true, extra: true,
+};
+
+const BAR_NARROW = 5; // context bar cells once the full bar no longer fits
+const NAME_MIN = 12;  // a branch / folder name is never cut shorter than this
+
+// Shrink steps, least missed first: reset countdowns, the bar's decoration,
+// the middle of a long branch or folder name; then whole secondary segments.
+// The model, the context percentage and the 5h / 7d / spend percentages are
+// never dropped — if even those do not fit, Claude Code truncates the line.
+const CUT_BRANCH = 5;
+const CUT_FOLDER = 6;
+const SHRINK: Array<(f: Fit) => void> = [
+  f => { f.countdowns = 2; },
+  f => { f.countdowns = 1; },
+  f => { f.countdowns = 0; },
+  f => { f.bar = BAR_NARROW; },
+  f => { f.bar = 0; },
+  f => { f.branchMax = NAME_MIN; }, // CUT_BRANCH
+  f => { f.folderMax = NAME_MIN; }, // CUT_FOLDER
+  f => { f.variant = false; },
+  f => { f.extraLimits = false; },
+  f => { f.topModel = false; },
+  f => { f.branch = false; },
+  f => { f.depth = false; },
+  f => { f.workspace = false; },
+  f => { f.extra = false; },
+];
+
+// The main line fitted to `budget` columns:
+//   1. apply SHRINK steps in order until it fits;
+//   2. walk back from the last step and take back every earlier one that
+//      turns out not to be needed, most valuable first — dropping a whole
+//      segment usually frees more room than the small cuts before it were
+//      after. A name that has to stay cut grows into the room there is.
+function fitMainLine(data: RenderData, budget: number): string {
+  const on = SHRINK.map(() => false);
+  const grown: Partial<Pick<Fit, 'branchMax' | 'folderMax'>> = {};
+  const draw = (): string => {
+    const f: Fit = { ...FULL };
+    SHRINK.forEach((step, i) => { if (on[i]) step(f); });
+    return mainLine(data, Object.assign(f, grown));
+  };
+  const fits = (line: string) => displayWidth(line) <= budget;
+
+  let line = draw();
+  let last = -1;
+  while (!fits(line) && last + 1 < SHRINK.length) {
+    on[++last] = true;
+    line = draw();
+  }
+  if (!fits(line)) return line; // narrower than the bare minimum
+
+  for (let i = last; i >= 0; i--) {
+    if (i < last) { // the last step is what made it fit
+      on[i] = false;
+      const candidate = draw();
+      if (fits(candidate)) { line = candidate; continue; }
+      on[i] = true;
+    }
+    const key = i === CUT_BRANCH ? 'branchMax' : i === CUT_FOLDER ? 'folderMax' : null;
+    const room = budget - displayWidth(line);
+    if (key && room > 0) {
+      grown[key] = NAME_MIN + room;
+      const candidate = draw();
+      if (fits(candidate)) line = candidate;
+      else delete grown[key]; // wide characters: a column of room is not a character
+    }
+  }
+  return line;
+}
+
+function mainLine(data: RenderData, fit: Fit): string {
   const segments: string[] = [];
+  const cd = (level: Fit['countdowns'], resetsAt: number | null) => (fit.countdowns >= level ? resetsAt : null);
 
   // Model + context bar (variant suffix lives here — it describes context capacity)
-  const variant = data.modelVariant ? ` ${OVERLAY}(${data.modelVariant})${RESET}` : '';
-  const depth = data.thinkingDepth ? ` ${OVERLAY}· ${effortLabel(data.thinkingDepth)}${RESET}` : '';
-  segments.push(`${OVERLAY}[${RESET}${BLUE}${clean(data.model)}${RESET}${depth}${OVERLAY}]${RESET} ${progressBar(data.contextPercent)}${variant}`);
+  const variant = fit.variant && data.modelVariant ? ` ${OVERLAY}(${data.modelVariant})${RESET}` : '';
+  const depth = fit.depth && data.thinkingDepth ? ` ${OVERLAY}· ${effortLabel(data.thinkingDepth)}${RESET}` : '';
+  segments.push(`${OVERLAY}[${RESET}${BLUE}${clean(data.model)}${RESET}${depth}${OVERLAY}]${RESET} ${progressBar(data.contextPercent, fit.bar)}${variant}`);
 
   // Rate limits: 5h │ 7d │ top-model weekly gauge
   // A stale gauge (no successful refresh for 30 min) is prefixed with ~ so
   // "couldn't fetch" never reads as "fresh".
-  const rTop = data.topModel
+  const rTop = fit.topModel && data.topModel
     ? rateSegment(
         `${data.topModelStale ? '~' : ''}${clean(data.topModel.name)}`,
         data.topModel.percent,
-        sameReset(data.topModel.resetsAt, data.sevenDayResetsAt) ? null : data.topModel.resetsAt,
+        sameReset(data.topModel.resetsAt, data.sevenDayResetsAt) ? null : cd(3, data.topModel.resetsAt),
       )
     : null;
   const q = data.quotaStale ? '~' : '';
   const rates = [
-    rateSegment(`${q}5h`, data.fiveHourPercent, data.fiveHourResetsAt),
-    rateSegment(`${q}7d`, data.sevenDayPercent, data.sevenDayResetsAt),
+    rateSegment(`${q}5h`, data.fiveHourPercent, cd(1, data.fiveHourResetsAt)),
+    rateSegment(`${q}7d`, data.sevenDayPercent, cd(2, data.sevenDayResetsAt)),
     rTop,
-    spendSegment(data.spendLimit),
-    ...data.extraLimits.map(l => rateSegment(l.label, l.percent, l.resetsAt)),
+    spendSegment(data.spendLimit && { ...data.spendLimit, resetsAt: cd(3, data.spendLimit.resetsAt) }),
+    ...(fit.extraLimits ? data.extraLimits.map(l => rateSegment(l.label, l.percent, cd(3, l.resetsAt))) : []),
   ].filter((s): s is string => s !== null);
   if (rates.length > 0) {
     segments.push(rates.join(` ${OVERLAY}│${RESET} `));
   }
 
   // Workspace: folder · branch (dirty tree marked with *, unknown status with ?)
-  if (data.workspace) {
+  if (fit.workspace && data.workspace) {
     const w = data.workspace;
     const mark = w.dirty ? '*' : w.dirty === null ? `${OVERLAY}?` : '';
-    const branch = w.branch ? `${OVERLAY} · ${RESET}${GREEN}${clean(w.branch)}${mark}${RESET}` : '';
-    segments.push(`${SAPPHIRE}${clean(w.name)}${RESET}${branch}`);
+    const branch = fit.branch && w.branch
+      ? `${OVERLAY} · ${RESET}${GREEN}${capMiddle(clean(w.branch), fit.branchMax)}${mark}${RESET}`
+      : '';
+    segments.push(`${SAPPHIRE}${capMiddle(clean(w.name), fit.folderMax)}${RESET}${branch}`);
   }
 
   // Extra (generic pluggable segment, e.g. balance for non-Anthropic backends)
-  if (data.extra) {
+  if (fit.extra && data.extra) {
     segments.push(`${TEAL}${clean(data.extra)}${RESET}`);
   }
 
-  const line = segments.join(` ${OVERLAY}│${RESET} `);
+  return segments.join(` ${OVERLAY}│${RESET} `);
+}
 
-  // Agents get a second line, present only while some run: the main line
-  // keeps its width and nothing on it shifts when agents start or stop.
-  const width = columns != null && Number.isFinite(columns) && columns > 0
-    ? Math.max(AGENT_WIDTH_MIN, Math.floor(columns) - 8)
-    : AGENT_WIDTH;
-  const agents = agentLine(data.agents, data.model, data.thinkingDepth, width);
+const RESERVED_COLUMNS = 8; // Claude Code's own side spacing (4) + the `padding: 2` /cc-hud:setup writes
+
+// `columns` is the terminal width when Claude Code reports it (COLUMNS).
+// Known → both lines are fitted to it; unknown → the main line is drawn in
+// full and the agent line gets AGENT_WIDTH.
+export function render(data: RenderData, columns?: number | null): string {
+  const budget = columns != null && Number.isFinite(columns) && columns > 0
+    ? Math.floor(columns) - RESERVED_COLUMNS
+    : null;
+
+  const line = budget != null ? fitMainLine(data, budget) : mainLine(data, FULL);
+
+  // Agents get a second line, present only while some run: the main line is
+  // the same with or without them, and nothing on it shifts when they start
+  // or stop.
+  const agents = agentLine(
+    data.agents, data.model, data.thinkingDepth,
+    budget != null ? Math.max(AGENT_WIDTH_MIN, budget) : AGENT_WIDTH,
+  );
   return agents ? `${line}\n${agents}` : line;
 }
