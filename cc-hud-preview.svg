@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 320" font-family="ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', Consolas, monospace">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 350" font-family="ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', Consolas, monospace">
   <title>cc-hud — Claude Code statusline</title>
-  <desc>Animated preview of cc-hud: looping context bars, thinking-depth badge fade-in, top-model weekly gauge ticker, workspace branch, pulsing agent indicator, ticking rate-limit counter, blinking cursor, shimmering title, and a heartbeat dot. Showcases model · thinking depth · context · agents · rate limits · top-model gauge · balance across Claude, GLM, DeepSeek, MiniMax.</desc>
+  <desc>Animated preview of cc-hud: looping context bars, thinking-depth badge fade-in, top-model weekly gauge ticker, workspace branch, a second line of running subagents that appears and goes away, ticking rate-limit counter, blinking cursor, shimmering title, and a heartbeat dot. Showcases model · thinking depth · context · rate limits · top-model gauge · workspace · balance across Claude, GLM, DeepSeek, MiniMax, plus the agent line under the Claude row.</desc>
 
   <defs>
     <linearGradient id="titleBg" x1="0" y1="0" x2="0" y2="1">
@@ -13,14 +13,14 @@
 
     <!-- Per-row bar reveal: width loops 0 → target → hold → 0, every 6s, staggered begin. -->
     <clipPath id="barC"><rect x="320" y="124" width="0" height="18"><animate attributeName="width" values="0;17.3;17.3;0" keyTimes="0;0.22;0.85;1" dur="6s" begin="0.2s" repeatCount="indefinite"/></rect></clipPath>
-    <clipPath id="barG"><rect x="227" y="154" width="0" height="18"><animate attributeName="width" values="0;37.7;37.7;0" keyTimes="0;0.22;0.85;1" dur="6s" begin="0.5s" repeatCount="indefinite"/></rect></clipPath>
-    <clipPath id="barD"><rect x="300" y="184" width="0" height="18"><animate attributeName="width" values="0;18.4;18.4;0" keyTimes="0;0.22;0.85;1" dur="6s" begin="0.8s" repeatCount="indefinite"/></rect></clipPath>
-    <clipPath id="barM"><rect x="254" y="214" width="0" height="18"><animate attributeName="width" values="0;12.0;12.0;0" keyTimes="0;0.22;0.85;1" dur="6s" begin="1.1s" repeatCount="indefinite"/></rect></clipPath>
+    <clipPath id="barG"><rect x="227" y="184" width="0" height="18"><animate attributeName="width" values="0;37.7;37.7;0" keyTimes="0;0.22;0.85;1" dur="6s" begin="0.5s" repeatCount="indefinite"/></rect></clipPath>
+    <clipPath id="barD"><rect x="300" y="214" width="0" height="18"><animate attributeName="width" values="0;18.4;18.4;0" keyTimes="0;0.22;0.85;1" dur="6s" begin="0.8s" repeatCount="indefinite"/></rect></clipPath>
+    <clipPath id="barM"><rect x="254" y="244" width="0" height="18"><animate attributeName="width" values="0;12.0;12.0;0" keyTimes="0;0.22;0.85;1" dur="6s" begin="1.1s" repeatCount="indefinite"/></rect></clipPath>
   </defs>
 
   <!-- Terminal window -->
   <g filter="url(#termShadow)">
-    <rect x="24" y="24" width="852" height="272" rx="14" fill="#1e1e2e" stroke="#313244"/>
+    <rect x="24" y="24" width="852" height="302" rx="14" fill="#1e1e2e" stroke="#313244"/>
     <path d="M24 38 a14 14 0 0 1 14-14 h824 a14 14 0 0 1 14 14 v22 h-852 z" fill="url(#titleBg)"/>
     <line x1="24" y1="60" x2="876" y2="60" stroke="#313244"/>
 
@@ -37,12 +37,12 @@
     </circle>
 
     <rect x="800" y="33" width="60" height="18" rx="9" fill="none" stroke="#313244"/>
-    <text x="830" y="46" font-size="10.5" fill="#585b70" text-anchor="middle" letter-spacing="0.7">v0.11.0</text>
+    <text x="830" y="46" font-size="10.5" fill="#585b70" text-anchor="middle" letter-spacing="0.7">v0.15.0</text>
   </g>
 
   <!-- Subtitle + stable-launcher pill -->
   <g>
-    <text x="48" y="92" font-size="12" font-style="italic" fill="#585b70">CC-HUD v0.11.0 — <tspan fill="#cba6f7" font-weight="600" font-style="normal">workspace · spend cap</tspan> · depth · context · agents</text>
+    <text x="48" y="92" font-size="12" font-style="italic" fill="#585b70">CC-HUD v0.15.0 — <tspan fill="#cba6f7" font-weight="600" font-style="normal">agent line · fits your terminal</tspan> · depth · context · limits</text>
     <rect x="640" y="79" width="124" height="17" rx="4" fill="#b4befe" fill-opacity="0.08" stroke="#b4befe" stroke-width="1">
       <animate attributeName="stroke-opacity" values="0.25;0.6;0.25" dur="3s" repeatCount="indefinite"/>
     </rect>
@@ -55,7 +55,7 @@
     <!-- Claude (y=138) — the marquee row: thinking-depth badge fades in as the bar
          fills, and the top-model weekly gauge ("Fable:") ticks 49 → 50 → 51. -->
     <text x="48" y="138" fill="#7f849c" font-weight="500">Claude</text>
-    <text x="140" y="138"><tspan fill="#6c7086">[</tspan><tspan fill="#89b4fa" font-weight="600">Fable 5.1</tspan><tspan fill="#6c7086" fill-opacity="0"> · XHigh<animate attributeName="fill-opacity" values="0;0;1;1" keyTimes="0;0.08;0.2;1" dur="6s" begin="0.2s" repeatCount="indefinite"/></tspan><tspan fill="#6c7086">]</tspan></text>
+    <text x="140" y="138"><tspan fill="#6c7086">[</tspan><tspan fill="#89b4fa" font-weight="600">Fable 5.2</tspan><tspan fill="#6c7086" fill-opacity="0"> · XHigh<animate attributeName="fill-opacity" values="0;0;1;1" keyTimes="0;0.08;0.2;1" dur="6s" begin="0.2s" repeatCount="indefinite"/></tspan><tspan fill="#6c7086">]</tspan></text>
     <text x="320" y="138" fill="#45475a">░░░░░░░░░░</text>
     <text x="320" y="138" fill="#a6e3a1" clip-path="url(#barC)">██████████</text>
     <!-- "18%" rendered invisibly to reserve flow space; overlay ticker (below) paints the visible animated value. -->
@@ -69,45 +69,50 @@
     <text x="609" y="138" fill="#f9e2af" opacity="0">50%<animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.33;0.34;0.66;0.67;1" dur="6s" repeatCount="indefinite"/></text>
     <text x="609" y="138" fill="#f9e2af" opacity="0">51%<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.66;0.67;1" dur="6s" repeatCount="indefinite"/></text>
 
-    <!-- GLM (y=168) -->
-    <text x="48" y="168" fill="#7f849c" font-weight="500">GLM</text>
-    <text x="140" y="168"><tspan fill="#6c7086">[</tspan><tspan fill="#89b4fa" font-weight="600">GLM 5.2</tspan><tspan fill="#6c7086">]</tspan></text>
-    <text x="227" y="168" fill="#45475a">░░░░░░░░░░</text>
-    <text x="227" y="168" fill="#a6e3a1" clip-path="url(#barG)">██████████</text>
-    <text x="323" y="168" xml:space="preserve"><tspan fill="#a6e3a1" fill-opacity="0">41%</tspan> <tspan fill="#6c7086">(1M)</tspan> <tspan fill="#6c7086">│</tspan> <tspan fill="#94e2d5">◐<animate attributeName="fill-opacity" values="1;0.4;1" dur="1.6s" repeatCount="indefinite"/></tspan> <tspan fill="#cdd6f4">explore</tspan> <tspan fill="#6c7086">[haiku]</tspan> <tspan fill="#6c7086">│</tspan> <tspan fill="#94e2d5">¥88.50</tspan> <tspan fill="#6c7086">│</tspan> <tspan fill="#74c7ec">web</tspan><tspan fill="#6c7086"> · </tspan><tspan fill="#a6e3a1">dev</tspan></text>
+    <!-- Agent line (y=161) — the status line's second row, present only while
+         subagents run: fades in once the bar has filled, out before the loop resets.
+         Tags show only what differs from the session model · depth above. -->
+    <text x="140" y="161" xml:space="preserve" opacity="0"><tspan fill="#94e2d5">◐<animate attributeName="fill-opacity" values="1;0.4;1" dur="1.6s" repeatCount="indefinite"/></tspan> <tspan fill="#cdd6f4">General</tspan><tspan fill="#94e2d5">×3</tspan><tspan fill="#6c7086"> · </tspan><tspan fill="#cdd6f4">Explore</tspan><tspan fill="#94e2d5">×2</tspan> <tspan fill="#6c7086">[</tspan><tspan fill="#a6adc8">Haiku 5.5</tspan><tspan fill="#6c7086">·</tspan><tspan fill="#a6adc8">Med</tspan><tspan fill="#6c7086">]</tspan><tspan fill="#6c7086"> · </tspan><tspan fill="#cdd6f4">Plan</tspan> <tspan fill="#6c7086">[</tspan><tspan fill="#a6adc8">Low</tspan><tspan fill="#6c7086">]</tspan><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.2;0.28;0.86;0.93;1" dur="6s" begin="0.2s" repeatCount="indefinite"/></text>
+
+    <!-- GLM (y=198) -->
+    <text x="48" y="198" fill="#7f849c" font-weight="500">GLM</text>
+    <text x="140" y="198"><tspan fill="#6c7086">[</tspan><tspan fill="#89b4fa" font-weight="600">GLM 5.2</tspan><tspan fill="#6c7086">]</tspan></text>
+    <text x="227" y="198" fill="#45475a">░░░░░░░░░░</text>
+    <text x="227" y="198" fill="#a6e3a1" clip-path="url(#barG)">██████████</text>
+    <text x="323" y="198" xml:space="preserve"><tspan fill="#a6e3a1" fill-opacity="0">41%</tspan> <tspan fill="#6c7086">(1M)</tspan> <tspan fill="#6c7086">│</tspan> <tspan fill="#94e2d5">¥88.50</tspan> <tspan fill="#6c7086">│</tspan> <tspan fill="#74c7ec">web</tspan><tspan fill="#6c7086"> · </tspan><tspan fill="#a6e3a1">dev</tspan></text>
     <!-- GLM context % ticker -->
-    <text x="323" y="168" fill="#a6e3a1" xml:space="preserve" opacity="1"> 0%<animate attributeName="opacity" calcMode="discrete" values="1;0;1" keyTimes="0;0.073;0.95" dur="6s" begin="0.5s" repeatCount="indefinite"/></text>
-    <text x="323" y="168" fill="#a6e3a1" xml:space="preserve" opacity="0">20%<animate attributeName="opacity" calcMode="discrete" values="0;1;0;1;0" keyTimes="0;0.073;0.147;0.90;0.95" dur="6s" begin="0.5s" repeatCount="indefinite"/></text>
-    <text x="323" y="168" fill="#a6e3a1" xml:space="preserve" opacity="0">41%<animate attributeName="opacity" calcMode="discrete" values="0;1;0" keyTimes="0;0.147;0.90" dur="6s" begin="0.5s" repeatCount="indefinite"/></text>
+    <text x="323" y="198" fill="#a6e3a1" xml:space="preserve" opacity="1"> 0%<animate attributeName="opacity" calcMode="discrete" values="1;0;1" keyTimes="0;0.073;0.95" dur="6s" begin="0.5s" repeatCount="indefinite"/></text>
+    <text x="323" y="198" fill="#a6e3a1" xml:space="preserve" opacity="0">20%<animate attributeName="opacity" calcMode="discrete" values="0;1;0;1;0" keyTimes="0;0.073;0.147;0.90;0.95" dur="6s" begin="0.5s" repeatCount="indefinite"/></text>
+    <text x="323" y="198" fill="#a6e3a1" xml:space="preserve" opacity="0">41%<animate attributeName="opacity" calcMode="discrete" values="0;1;0" keyTimes="0;0.147;0.90" dur="6s" begin="0.5s" repeatCount="indefinite"/></text>
 
-    <!-- DeepSeek (y=198) -->
-    <text x="48" y="198" fill="#7f849c" font-weight="500">DeepSeek</text>
-    <text x="140" y="198"><tspan fill="#6c7086">[</tspan><tspan fill="#89b4fa" font-weight="600">DeepSeek V4 Pro</tspan><tspan fill="#6c7086">]</tspan></text>
-    <text x="300" y="198" fill="#45475a">░░░░░░░░░░</text>
-    <text x="300" y="198" fill="#a6e3a1" clip-path="url(#barD)">██████████</text>
-    <text x="396" y="198" xml:space="preserve"><tspan fill="#a6e3a1" fill-opacity="0">20%</tspan> <tspan fill="#6c7086">(1M)</tspan> <tspan fill="#6c7086">│</tspan> <tspan fill="#94e2d5">¥13.44</tspan></text>
+    <!-- DeepSeek (y=228) -->
+    <text x="48" y="228" fill="#7f849c" font-weight="500">DeepSeek</text>
+    <text x="140" y="228"><tspan fill="#6c7086">[</tspan><tspan fill="#89b4fa" font-weight="600">DeepSeek V4 Pro</tspan><tspan fill="#6c7086">]</tspan></text>
+    <text x="300" y="228" fill="#45475a">░░░░░░░░░░</text>
+    <text x="300" y="228" fill="#a6e3a1" clip-path="url(#barD)">██████████</text>
+    <text x="396" y="228" xml:space="preserve"><tspan fill="#a6e3a1" fill-opacity="0">20%</tspan> <tspan fill="#6c7086">(1M)</tspan> <tspan fill="#6c7086">│</tspan> <tspan fill="#94e2d5">¥13.44</tspan></text>
     <!-- DeepSeek context % ticker -->
-    <text x="396" y="198" fill="#a6e3a1" xml:space="preserve" opacity="1"> 0%<animate attributeName="opacity" calcMode="discrete" values="1;0;1" keyTimes="0;0.073;0.95" dur="6s" begin="0.8s" repeatCount="indefinite"/></text>
-    <text x="396" y="198" fill="#a6e3a1" xml:space="preserve" opacity="0">10%<animate attributeName="opacity" calcMode="discrete" values="0;1;0;1;0" keyTimes="0;0.073;0.147;0.90;0.95" dur="6s" begin="0.8s" repeatCount="indefinite"/></text>
-    <text x="396" y="198" fill="#a6e3a1" xml:space="preserve" opacity="0">20%<animate attributeName="opacity" calcMode="discrete" values="0;1;0" keyTimes="0;0.147;0.90" dur="6s" begin="0.8s" repeatCount="indefinite"/></text>
+    <text x="396" y="228" fill="#a6e3a1" xml:space="preserve" opacity="1"> 0%<animate attributeName="opacity" calcMode="discrete" values="1;0;1" keyTimes="0;0.073;0.95" dur="6s" begin="0.8s" repeatCount="indefinite"/></text>
+    <text x="396" y="228" fill="#a6e3a1" xml:space="preserve" opacity="0">10%<animate attributeName="opacity" calcMode="discrete" values="0;1;0;1;0" keyTimes="0;0.073;0.147;0.90;0.95" dur="6s" begin="0.8s" repeatCount="indefinite"/></text>
+    <text x="396" y="228" fill="#a6e3a1" xml:space="preserve" opacity="0">20%<animate attributeName="opacity" calcMode="discrete" values="0;1;0" keyTimes="0;0.147;0.90" dur="6s" begin="0.8s" repeatCount="indefinite"/></text>
 
-    <!-- MiniMax (y=228) — trailing blinking cursor for terminal feel. -->
-    <text x="48" y="228" fill="#7f849c" font-weight="500">MiniMax</text>
-    <text x="140" y="228"><tspan fill="#6c7086">[</tspan><tspan fill="#89b4fa" font-weight="600">MiniMax M3</tspan><tspan fill="#6c7086">]</tspan></text>
-    <text x="254" y="228" fill="#45475a">░░░░░░░░░░</text>
-    <text x="254" y="228" fill="#a6e3a1" clip-path="url(#barM)">██████████</text>
-    <text x="350" y="228" xml:space="preserve"><tspan fill="#a6e3a1" fill-opacity="0">13%</tspan> <tspan fill="#6c7086">│</tspan> <tspan fill="#6c7086">5h:</tspan><tspan fill="#a6e3a1">17%</tspan> <tspan fill="#6c7086">(</tspan><tspan fill="#f2cdcd">1.1h</tspan><tspan fill="#6c7086">)</tspan> <tspan fill="#6c7086">│</tspan> <tspan fill="#6c7086">7d:</tspan><tspan fill="#a6e3a1">2%</tspan> <tspan fill="#6c7086">(</tspan><tspan fill="#74c7ec">6.4d</tspan><tspan fill="#6c7086">)</tspan></text>
+    <!-- MiniMax (y=258) — trailing blinking cursor for terminal feel. -->
+    <text x="48" y="258" fill="#7f849c" font-weight="500">MiniMax</text>
+    <text x="140" y="258"><tspan fill="#6c7086">[</tspan><tspan fill="#89b4fa" font-weight="600">MiniMax M3</tspan><tspan fill="#6c7086">]</tspan></text>
+    <text x="254" y="258" fill="#45475a">░░░░░░░░░░</text>
+    <text x="254" y="258" fill="#a6e3a1" clip-path="url(#barM)">██████████</text>
+    <text x="350" y="258" xml:space="preserve"><tspan fill="#a6e3a1" fill-opacity="0">13%</tspan> <tspan fill="#6c7086">│</tspan> <tspan fill="#6c7086">5h:</tspan><tspan fill="#a6e3a1">17%</tspan> <tspan fill="#6c7086">(</tspan><tspan fill="#f2cdcd">1.1h</tspan><tspan fill="#6c7086">)</tspan> <tspan fill="#6c7086">│</tspan> <tspan fill="#6c7086">7d:</tspan><tspan fill="#a6e3a1">2%</tspan> <tspan fill="#6c7086">(</tspan><tspan fill="#74c7ec">6.4d</tspan><tspan fill="#6c7086">)</tspan></text>
     <!-- MiniMax context % ticker -->
-    <text x="350" y="228" fill="#a6e3a1" xml:space="preserve" opacity="1"> 0%<animate attributeName="opacity" calcMode="discrete" values="1;0;1" keyTimes="0;0.073;0.95" dur="6s" begin="1.1s" repeatCount="indefinite"/></text>
-    <text x="350" y="228" fill="#a6e3a1" xml:space="preserve" opacity="0"> 6%<animate attributeName="opacity" calcMode="discrete" values="0;1;0;1;0" keyTimes="0;0.073;0.147;0.90;0.95" dur="6s" begin="1.1s" repeatCount="indefinite"/></text>
-    <text x="350" y="228" fill="#a6e3a1" xml:space="preserve" opacity="0">13%<animate attributeName="opacity" calcMode="discrete" values="0;1;0" keyTimes="0;0.147;0.90" dur="6s" begin="1.1s" repeatCount="indefinite"/></text>
-    <text x="676" y="228" fill="#cdd6f4">▎<animate attributeName="opacity" values="1;0" keyTimes="0;0.5" calcMode="discrete" dur="1.06s" repeatCount="indefinite"/></text>
+    <text x="350" y="258" fill="#a6e3a1" xml:space="preserve" opacity="1"> 0%<animate attributeName="opacity" calcMode="discrete" values="1;0;1" keyTimes="0;0.073;0.95" dur="6s" begin="1.1s" repeatCount="indefinite"/></text>
+    <text x="350" y="258" fill="#a6e3a1" xml:space="preserve" opacity="0"> 6%<animate attributeName="opacity" calcMode="discrete" values="0;1;0;1;0" keyTimes="0;0.073;0.147;0.90;0.95" dur="6s" begin="1.1s" repeatCount="indefinite"/></text>
+    <text x="350" y="258" fill="#a6e3a1" xml:space="preserve" opacity="0">13%<animate attributeName="opacity" calcMode="discrete" values="0;1;0" keyTimes="0;0.147;0.90" dur="6s" begin="1.1s" repeatCount="indefinite"/></text>
+    <text x="676" y="258" fill="#cdd6f4">▎<animate attributeName="opacity" values="1;0" keyTimes="0;0.5" calcMode="discrete" dur="1.06s" repeatCount="indefinite"/></text>
   </g>
 
   <!-- Footer -->
   <g font-size="12" fill="#585b70">
-    <line x1="48" y1="256" x2="852" y2="256" stroke="#313244" stroke-dasharray="3 3"/>
-    <text x="48" y="278" xml:space="preserve"><tspan fill="#94e2d5">●</tspan> zero dependencies   <tspan fill="#94e2d5">●</tspan> pure Node.js   <tspan fill="#94e2d5">●</tspan> crash-free on Windows   <tspan fill="#94e2d5">●</tspan> tested on 3 OSes   <tspan fill="#94e2d5">●</tspan> proxy-aware refresher</text>
+    <line x1="48" y1="286" x2="852" y2="286" stroke="#313244" stroke-dasharray="3 3"/>
+    <text x="48" y="308" xml:space="preserve"><tspan fill="#94e2d5">●</tspan> zero dependencies   <tspan fill="#94e2d5">●</tspan> pure Node.js   <tspan fill="#94e2d5">●</tspan> crash-free on Windows   <tspan fill="#94e2d5">●</tspan> tested on 3 OSes   <tspan fill="#94e2d5">●</tspan> proxy-aware refresher</text>
   </g>
 
 </svg>
