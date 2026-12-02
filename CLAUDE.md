@@ -46,7 +46,7 @@ plugin.json                 — Codex 插件清单（根目录；版本号与另
 skills/codex-setup/SKILL.md — Codex onboarding skill（跑 dist/cli.js … codex）
 assets/cc-hud.tmTheme       — 可选 Codex 主题文件
 dist/                       — 编译输出（提交到仓库，CI 校验与 src 同步）
-tests/*.test.ts(.cjs)       — node:test 单元 + 端到端测试（render / model / transcript / git / http / cache / env / claude / balance / glm / mmx / launcher / index / codex；codex-live 需 CC_HUD_CODEX_LIVE_TEST=1；fixtures/fake-codex.cjs 模拟 app-server）
+tests/*.test.ts(.cjs)       — node:test 单元 + 端到端测试（render / model / transcript / git / http / cache / env / claude / balance / glm / mmx / launcher / index / codex；codex-live 需 CC_HUD_CODEX_LIVE_TEST=1；fixtures/fake-codex.cjs 模拟 app-server；测试里现写的可执行脚本要先执行一次再计时——macOS 首次执行新文件要审查，空闲约 125ms、高负载超 1s（2026-12 实测），会盖过 800ms 的 git 预算，index.test.ts 的假 git 用 `--warm` 预热；查负载敏感的用例就同时跑 4 个 `node scripts/test.cjs`，2 个不够）
 .claude-plugin/marketplace.json — marketplace 入口（`/plugin marketplace add WaterTian/cc-hud` 读它；发版时和 plugin.json 一起 bump）
 .github/workflows/ci.yml    — CI：ubuntu / windows / macos × node 22 / 24 测试矩阵 + dist 同步检查 + node 18 / 20 运行时 smoke
 AGENTS.md                   — 面向 AI agent 的英文参考（运行契约 / 文件与网络 / 环境变量 / 验证与调试 / 不变量），与本文件同步维护

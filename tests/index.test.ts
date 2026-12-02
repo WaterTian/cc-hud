@@ -1,7 +1,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -229,7 +229,11 @@ describe('dist/index.js end-to-end', () => {
     // A git that ignores SIGTERM keeps its stdout open past execFile's 800 ms kill
     const bin = join(home, 'bin');
     mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, 'git'), '#!/bin/sh\ntrap "" TERM\nsleep 6\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'git'), '#!/bin/sh\n[ "$1" = "--warm" ] && exit 0\ntrap "" TERM\nsleep 6\n', { mode: 0o755 });
+    // macOS vets a freshly written executable on its first exec (~125 ms idle,
+    // over 1 s under load). Unwarmed, the 800 ms SIGTERM can land before the
+    // trap is installed and the "hung" git simply dies.
+    execFileSync(join(bin, 'git'), ['--warm']);
     const r = await run(JSON.stringify({ ...FULL, workspace: { current_dir: plainDir } }), home, { PATH: `${bin}:${process.env.PATH}` });
     assert.equal(r.code, 0);
     assert.equal(r.out, '[Fable 5.1 · XHigh] ███▊░░░░░░ 37% (1M) │ 5h:11% │ 7d:15% │ spend:$12/$50 │ one day:7%');

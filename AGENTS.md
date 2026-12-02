@@ -189,6 +189,12 @@ echo '{"model":{"id":"claude-opus-4-7[1m]"},"effort":{"level":"max"},"context_wi
 
 Exercise the refresher and inspect its cache: `node dist/refresh.js claude && cat ~/.cache/cc-hud/claude-plan.json`.
 
+Timing-sensitive tests: a fixture script written during a test must be executed once before the timed
+run (`tests/index.test.ts` warms its fake `git` with `--warm`). macOS vets a new executable on its first
+exec — about 125 ms idle, over 1 s under load (measured 2026-12) — which outlasts the 800 ms git budget,
+so an unwarmed "hanging" script is killed before it installs its `trap`. To check a test for load
+sensitivity, run four `node scripts/test.cjs` at once; two at once does not show it.
+
 Release: bump the version in `package.json`, `.claude-plugin/plugin.json`,
 `.claude-plugin/marketplace.json`, and root `plugin.json`; `npm test`; commit (title ends with `(vX.Y.Z)`);
 tag `vX.Y.Z`; push branch + tag; `gh release create`; `npm publish` (package `cc-hud`).
