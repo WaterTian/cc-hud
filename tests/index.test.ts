@@ -22,6 +22,7 @@ function run(stdin: string, home: string, extraEnv: Record<string, string> = {})
   delete env.ANTHROPIC_AUTH_TOKEN;
   delete env.CC_HUD_EXTRA_FILE;
   delete env.CLAUDE_CONFIG_DIR;
+  delete env.COLUMNS;
   Object.assign(env, extraEnv);
   const t0 = Date.now();
   return new Promise(resolve => {
@@ -171,7 +172,7 @@ describe('dist/index.js end-to-end', () => {
       context_window: { used_percentage: 10, current_usage: { input_tokens: 1 } },
       transcript_path: transcript,
     }), home);
-    assert.equal(r.out, '[Fable 5.1] █░░░░░░░░░ 10% │ ◐ Explore [Haiku]');
+    assert.equal(r.out, '[Fable 5.1] █░░░░░░░░░ 10%\n◐ Explore [Haiku]');
   });
 
   it('serves a cached top-model gauge and flags it stale without okTs', async () => {
@@ -221,7 +222,7 @@ describe('dist/index.js end-to-end', () => {
       context_window: { used_percentage: 10, current_usage: { input_tokens: 1 } },
       transcript_path: transcript,
     }), home);
-    assert.equal(r.out, '[Fable 5.1] █░░░░░░░░░ 10% │ ◐ explore [Haiku 5.5·Med]');
+    assert.equal(r.out, '[Fable 5.1] █░░░░░░░░░ 10%\n◐ Explore [Haiku 5.5·Med]');
   });
 
   it('prints the stdin-only line at the hard timeout when a collector hangs', { skip: process.platform === 'win32' }, async () => {

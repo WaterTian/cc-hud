@@ -2,7 +2,7 @@
 
 ## 项目概述
 
-cc-hud — 精简的 Claude Code 单行状态栏插件，显示模型名称、思考深度（effort）、上下文用量、活跃子代理、速率限制（5h / 7d / spend cap）、顶级模型周用量、工作区（目录 · 分支）。另提供 Codex CLI 原生 footer 的一次性预设（见下文「Codex CLI 原生 footer 预设」）。
+cc-hud — 精简的 Claude Code 状态栏插件：平时一行，显示模型名称、思考深度（effort）、上下文用量、速率限制（5h / 7d / spend cap）、顶级模型周用量、工作区（目录 · 分支）；有子代理运行时多出第二行列出它们。另提供 Codex CLI 原生 footer 的一次性预设（见下文「Codex CLI 原生 footer 预设」）。
 
 面向 AI agent 的英文参考在 `AGENTS.md`（运行契约、读写的文件 / 进程 / 网络端点、环境变量、验证与调试步骤、改代码要守的不变量）。改动行为或接口时，README / AGENTS.md / 本文件一起更新。
 
@@ -23,10 +23,10 @@ cc-hud — 精简的 Claude Code 单行状态栏插件，显示模型名称、�
 .claude-plugin/plugin.json  — Claude Code 插件清单
 commands/setup.md           — 安装配置命令（v0.5.0+ 写 launcher 到 <cfg>/bin/；cfg = $CLAUDE_CONFIG_DIR 或 ~/.claude）
 src/
-  index.ts                  — 入口：stdin → 解析 → 渲染 → stdout（全程只写一次 stdout；异常和 2s 超时路径都输出仅含 stdin 数据的行）
+  index.ts                  — 入口：stdin → 解析 → 渲染 → stdout（全程只写一次 stdout；异常和 2s 超时路径都输出仅含 stdin 数据的行；读 COLUMNS 环境变量得到终端宽度传给 render）
   stdin.ts                  — 解析 stdin JSON（非普通对象一律视为 {}）
   transcript.ts             — 思考深度（effort）来自 transcript 尾部 64KB；活跃 agent 来自 <session>/subagents/agent-*.meta.json（Claude Code 异步启动 agent 时写入，结束时标 finished；15 分钟无心跳视为死亡），旧版同步 agent 仍走 transcript；每个 agent 的实际模型 / 深度读它自己的 agent-*.jsonl（api-request 的 params.model / output_config.effort 或 assistant 行；尾部 64KB 优先，读不到再读头部 256KB；meta.pickedEffortModel 是父会话模型，不能用）
-  render.ts                 — 单行紧凑渲染（1/8 精度进度条 + ANSI 颜色；自由文本先剥控制字符；agent 段 `◐ Explore×2 [Haiku 5.5·Med]`：同类型 + 模型 + 深度合并 ×N，≤ 3 条且 ≤ 80 列，其余折叠成 +N）
+  render.ts                 — 紧凑渲染（1/8 精度进度条 + ANSI 颜色；自由文本先剥控制字符）。主行不含 agent；有 agent 运行时在主行后加 `\n` 输出第二行 `◐ General×3 · Explore×2 [Haiku 5.5·Med] · Plan [Low] +2`：整行一个 ◐、条目间 ` · `；啰嗦的内置类型用别名（general-purpose → General、claude-code-guide → Guide、web-fetch → Fetch、statusline-setup → Statusline），去掉插件命名空间，首字母大写，24 字符上限；标签只写与主会话不同的部分（模型和深度都相同不显示，仅深度不同只写深度，无模型 / inherit 视为主会话模型）；同名 + 同标签合并 ×N；宽度预算 = COLUMNS − 8（Claude Code 两侧留白 4 + setup 写的 padding 2×2），读不到 COLUMNS 按 100 列，放不下的折叠成 +N，第一条必显示
   model.ts                  — 模型名美化（claude-opus-4-7[1m] → Opus 4.7 (1M)）
   git.ts                    — 工作区段：目录名 + 分支 + 脏标记（800ms 预算，--no-optional-locks；status 失败 = 未知，不当 clean）
   claude.ts                 — 顶级模型周用量（OAuth usage API）：tick 只读缓存，网络全在 refresh.ts
@@ -72,7 +72,7 @@ Codex（仅显式命令，与 tick 无关）：cc-hud <action> codex → 临时 
 - **尾部读取** — 只读 transcript 最后 64KB，不全量解析；运行中的子 agent 各读自己 agent-*.jsonl 的尾部 64KB（无模型记录时再读头部 256KB，实测单个 < 1ms）
 - **字符串预过滤** — 只对含 `"Agent"` / `"tool_result"` / `"effort"` 的行做 JSON.parse（assistant 行基本都带 effort，省掉的主要是 user / progress 等行）
 - **2s 硬超时** — setTimeout + unref()，超时先输出仅含 stdin 数据的行再退出，不阻塞 Claude Code 也不留空白；第三方采集器的 inline fetch 预算 1.2s，超时只丢该段不丢整行，失败后 30s 冷却不每 tick 重试
-- **只写一次 stdout** — 多写一行会污染状态栏；emit 用 writeSync 同步写（macOS / Windows 的管道是异步的，超时路径紧接着 exit），异常路径输出 stdin 能算出的部分，最差 `[Claude]`
+- **只写一次 stdout** — Claude Code 把 stdout 的每一行都显示成状态栏的一行，所以唯一允许的第二行是 render 输出的 agent 行（仅 agent 运行时）；主行在有无 agent 时完全相同；emit 用 writeSync 同步写（macOS / Windows 的管道是异步的，超时路径紧接着 exit），异常路径输出 stdin 能算出的部分，最差 `[Claude]`
 - **所有 IO try-catch** — 失败静默降级，不崩溃
 - **tick 内零网络（官方后端）** — claude.ts 只读缓存，网络请求全部由 detached 刷新子进程完成；OAuth usage 接口的 WAF 会 403 拦截 Node TLS 指纹，需 curl 回退（2026-07 实测）
 

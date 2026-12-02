@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Entry point — one statusline tick: stdin JSON → collectors (transcript,
-// git, caches) → render() → exactly ONE stdout line, exit 0. Never blocks
-// Claude Code: 2 s hard exit, and every failure degrades to a shorter line.
+// git, caches) → render() → exactly ONE stdout write, exit 0: the status line,
+// plus an agent line only while subagents run. Never blocks Claude Code: 2 s
+// hard exit, and every failure degrades to a shorter line.
 import { readStdin } from './stdin.js';
 import { parseTranscript } from './transcript.js';
 import { render } from './render.js';
@@ -15,7 +16,7 @@ import { readFileSync, writeSync } from 'node:fs';
 import type { ExtraLimit, RenderData, SpendLimit, SpendLimitWindow, StdinData } from './types.js';
 
 // Whatever went wrong, the bar still gets a line (the bare-model fallback)
-// rather than going blank — and never a second one.
+// rather than going blank — and never a second write.
 const FALLBACK: RenderData = {
   model: 'Claude', modelVariant: null, contextPercent: null, agents: [],
   fiveHourPercent: null, sevenDayPercent: null, fiveHourResetsAt: null, sevenDayResetsAt: null,
@@ -32,14 +33,22 @@ let partial: RenderData = FALLBACK;
 const TIMEOUT_MS = 2000;
 setTimeout(() => { emit(render(partial)); process.exit(0); }, TIMEOUT_MS).unref();
 
-// Exactly one stdout write per tick — a second line corrupts the status bar.
+// Exactly one stdout write per tick — every extra row shows up in the status
+// bar, so the only second line ever written is render()'s agent line.
 // Written synchronously: a pipe is async on macOS / Windows and the timeout
 // path exits right after.
 let printed = false;
-function emit(line: string): void {
+function emit(text: string): void {
   if (printed) return;
   printed = true;
-  try { writeSync(1, line + '\n'); } catch { console.log(line); }
+  try { writeSync(1, text + '\n'); } catch { console.log(text); }
+}
+
+// Terminal width: Claude Code sets COLUMNS for the statusline command. The
+// process has no TTY of its own to ask; absent / junk → unknown.
+function terminalColumns(): number | null {
+  const n = Number.parseInt(process.env.COLUMNS ?? '', 10);
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 function readExtraFile(): string | null {
@@ -179,7 +188,7 @@ async function main(): Promise<void> {
     workspace,
     // A stale (unrefreshable) balance is marked like the stale gauge
     extra: extra ? `${extra.stale ? '~' : ''}${extra.payload}` : null,
-  }));
+  }, terminalColumns()));
 }
 
 main().catch(() => {

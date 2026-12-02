@@ -74,18 +74,42 @@ describe('render', () => {
     assert.ok(!out.includes('7d:'));
   });
 
-  it('shows agent segment when agents exist', () => {
+  it('puts running agents on a second line', () => {
     const out = strip(render(makeData({
+      fiveHourPercent: 20,
+      workspace: { name: 'cc-hud', branch: 'main', dirty: false },
       agents: [{ id: '1', type: 'explore', model: 'haiku', status: 'running' }],
     })));
-    assert.match(out, /◐ explore \[Haiku\]/); // bare alias, capitalized
+    // The main line is exactly what it is without agents
+    assert.deepEqual(out.split('\n'), [
+      strip(render(makeData({ fiveHourPercent: 20, workspace: { name: 'cc-hud', branch: 'main', dirty: false } }))),
+      '◐ Explore [Haiku]', // type and bare alias, capitalized
+    ]);
+  });
+
+  it('stays a single line without agents', () => {
+    assert.ok(!render(makeData({ fiveHourPercent: 20 })).includes('\n'));
   });
 
   it('tags an agent with its compact model and effort', () => {
     const out = strip(render(makeData({
       agents: [{ id: '1', type: 'Explore', model: 'claude-haiku-5-5', effort: 'medium', status: 'running' }],
     })));
-    assert.match(out, /│ ◐ Explore \[Haiku 5\.5·Med\] │|◐ Explore \[Haiku 5\.5·Med\]$/);
+    assert.ok(out.endsWith('\n◐ Explore [Haiku 5.5·Med]'), out);
+  });
+
+  it('shortens wordy built-in agent types and drops a plugin namespace', () => {
+    const label = (type: string) => strip(render(makeData({ agents: [{ id: '1', type, status: 'running' }] }))).split('◐ ')[1];
+    assert.equal(label('general-purpose'), 'General');
+    assert.equal(label('claude-code-guide'), 'Guide');
+    assert.equal(label('statusline-setup'), 'Statusline');
+    assert.equal(label('web-fetch'), 'Fetch');
+    assert.equal(label('Explore'), 'Explore');
+    assert.equal(label('fork'), 'Fork');
+    assert.equal(label('Plan'), 'Plan');
+    assert.equal(label('feature-dev:code-reviewer'), 'Code-reviewer');
+    assert.equal(label('plugin:'), 'Agent');
+    assert.equal(label(''), 'Agent');
   });
 
   it('shrinks or drops the tag when model / effort are missing', () => {
@@ -96,7 +120,39 @@ describe('render', () => {
         { id: '3', type: 'c', status: 'running' },
       ],
     })));
-    assert.ok(out.includes('◐ a [DeepSeek V4 Pro] ◐ b [XHigh] ◐ c'), out);
+    assert.ok(out.endsWith('\n◐ A [DeepSeek V4 Pro] · B [XHigh] · C'), out);
+  });
+
+  it('tags only what differs from the session model and effort', () => {
+    const run = (id: string, type: string, model?: string, effort?: string) => ({ id, type, model, effort, status: 'running' as const });
+    const session = { model: 'Fable 5.2', thinkingDepth: 'high' };
+    // Same model + effort → no tag; same model → effort only; other model → both
+    assert.ok(strip(render(makeData({
+      ...session,
+      agents: [
+        run('1', 'general-purpose', 'claude-fable-5-2', 'high'),
+        run('2', 'Plan', 'claude-fable-5-2[1m]', 'low'),
+        run('3', 'Explore', 'claude-haiku-5-5', 'high'),
+      ],
+    }))).endsWith('\n◐ General · Plan [Low] · Explore [Haiku 5.5·High]'));
+    // "inherit" is the session model; an agent that has not sent a request
+    // yet merges with its resolved siblings
+    assert.ok(strip(render(makeData({
+      ...session,
+      agents: [
+        run('1', 'fork', 'inherit'),
+        run('2', 'fork', 'claude-fable-5-2', 'high'),
+        run('3', 'fork'),
+      ],
+    }))).endsWith('\n◐ Fork×3'));
+    // A bare alias has no version yet — it stays visible until resolved
+    assert.ok(strip(render(makeData({
+      ...session, agents: [run('1', 'Plan', 'fable')],
+    }))).endsWith('\n◐ Plan [Fable]'));
+    // No session effort known → the agent's effort still shows
+    assert.ok(strip(render(makeData({
+      model: 'Fable 5.2', agents: [run('1', 'Plan', 'claude-fable-5-2', 'high')],
+    }))).endsWith('\n◐ Plan [High]'));
   });
 
   it('merges agents with the same type, model and effort into one ×N entry', () => {
@@ -107,36 +163,53 @@ describe('render', () => {
         { id: '4', ...same, effort: 'low' },
       ],
     })));
-    assert.ok(out.includes('◐ Explore×3 [Opus 5.5·XHigh] ◐ Explore [Opus 5.5·Low]'), out);
+    assert.ok(out.endsWith('\n◐ Explore×3 [Opus 5.5·XHigh] · Explore [Opus 5.5·Low]'), out);
   });
 
-  it('shows at most 3 entries and folds the rest into +N', () => {
-    const agents = Array.from({ length: 5 }, (_, i) => ({
-      id: String(i), type: `agent${i}`, status: 'running' as const,
-    }));
-    const out = strip(render(makeData({ agents })));
-    assert.ok(out.includes('◐ agent0 ◐ agent1 ◐ agent2 +2'), out);
-    assert.ok(!out.includes('agent3'));
-  });
-
-  it('folds entries past the width budget, keeping order stable', () => {
+  describe('agent line width', () => {
     const run = (id: string, type: string, model: string, effort: string) => ({ id, type, model, effort, status: 'running' as const });
-    const out = strip(render(makeData({
-      agents: [
-        run('1', 'general-purpose', 'claude-fable-5-1', 'high'),
-        run('2', 'Plan', 'claude-opus-5-5', 'max'),
-        run('3', 'claude-code-guide', 'claude-haiku-5-5', 'medium'), // would overflow 80 columns
-        run('4', 'x', 'haiku', 'low'),                                 // would fit, but stays folded
-      ],
-    })));
-    assert.ok(out.includes('◐ general-purpose [Fable 5.1·High] ◐ Plan [Opus 5.5·Max] +2'), out);
+    const agents = [
+      run('1', 'general-purpose', 'claude-fable-5-1', 'high'),
+      run('2', 'Plan', 'claude-opus-5-5', 'max'),
+      run('3', 'claude-code-guide', 'claude-sonnet-5-5', 'medium'),
+      run('4', 'x', 'haiku', 'low'),
+    ];
+    const line = (columns?: number | null) => strip(render(makeData({ agents }), columns)).split('\n')[1];
+    const full = '◐ General [Fable 5.1·High] · Plan [Opus 5.5·Max] · Guide [Sonnet 5.5·Med] · X [Haiku·Low]'; // 89 columns
+
+    it('lists every entry when the terminal is wide enough or its width is unknown', () => {
+      assert.equal(line(), full);
+      assert.equal(line(null), full);
+      assert.equal(line(NaN), full);
+      assert.equal(line(0), full);
+      assert.equal(line(97), full); // 97 − 8 reserved = 89
+    });
+
+    it('folds what does not fit into +N, keeping order stable', () => {
+      // 96 − 8 = 88: one column short for the last entry
+      assert.equal(line(96), '◐ General [Fable 5.1·High] · Plan [Opus 5.5·Max] · Guide [Sonnet 5.5·Med] +1');
+      // The third entry would overflow; the fourth would fit but stays folded
+      assert.equal(line(70), '◐ General [Fable 5.1·High] · Plan [Opus 5.5·Max] +2');
+      for (const columns of [60, 70, 80, 96, 97, 120]) {
+        assert.ok(Array.from(line(columns)).length <= columns - 8, `fits in ${columns} columns`);
+      }
+    });
+
+    it('always shows the first entry, however narrow the terminal', () => {
+      assert.equal(line(10), '◐ General [Fable 5.1·High] +3');
+    });
+
+    it('lists more than three entries when they fit', () => {
+      const many = Array.from({ length: 5 }, (_, i) => ({ id: String(i), type: `agent${i}`, status: 'running' as const }));
+      assert.ok(strip(render(makeData({ agents: many }))).endsWith('\n◐ Agent0 · Agent1 · Agent2 · Agent3 · Agent4'));
+    });
   });
 
   it('caps long agent types and model ids, dropping a vendor prefix', () => {
     const out = strip(render(makeData({
-      agents: [{ id: '1', type: 'frontend-accessibility-reviewer', model: 'moonshotai/kimi-k2-instruct-0905', effort: 'high', status: 'running' }],
+      agents: [{ id: '1', type: 'frontend-accessibility-reviewer', model: 'moonshotai/kimi-k2-instruct-0905-preview-x', effort: 'high', status: 'running' }],
     })));
-    assert.ok(out.includes('◐ frontend-accessib… [kimi-k2-instruct-…·High]'), out);
+    assert.ok(out.endsWith('\n◐ Frontend-accessibility-… [kimi-k2-instruct-0905-p…·High]'), out);
   });
 
   it('uses separator between segments', () => {
@@ -352,7 +425,7 @@ describe('render', () => {
 
   // ─── hardening: control characters / NaN / unknown git status ───
 
-  it('strips control characters from free-text fields so the line stays single-line', () => {
+  it('strips control characters from free-text fields so they cannot add lines', () => {
     const raw = render(makeData({
       model: 'Op\x1b[31mus',
       thinkingDepth: 'hi\ngh',
@@ -362,11 +435,12 @@ describe('render', () => {
       topModel: { name: 'Fa\x7fble', percent: 46, resetsAt: null },
       extraLimits: [{ label: 'one\nday', percent: 7, resetsAt: null }],
     }));
-    assert.ok(!raw.includes('\n') && !raw.includes('\r'));
+    // The only newline is the one render() puts before the agent line
+    assert.equal(raw.split('\n').length, 2);
     const out = strip(raw);
-    assert.ok(!/[\x00-\x1f\x7f]/.test(out), 'no control characters survive');
+    assert.ok(!/[\x00-\x1f\x7f]/.test(out.replace('\n', '')), 'no control characters survive');
     assert.match(out, /\[Op\[31mus · High\]/);
-    assert.match(out, /◐ explore \[Haiku\]/);
+    assert.match(out, /\n◐ Explore \[Haiku\]$/);
     assert.match(out, /Fable:46%/);
     assert.match(out, /oneday:7%/);
     assert.match(out, /cc-hud · main/);

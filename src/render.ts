@@ -1,6 +1,8 @@
-// Pure renderer: RenderData → one ANSI-256 colored line. No IO; the only
-// clock use is the reset countdowns. Segment order:
-//   [model · depth] context-bar │ agents │ 5h │ 7d │ top-model │ spend │ … │ folder · branch │ extra
+// Pure renderer: RenderData → ANSI-256 colored status text. No IO; the only
+// clock use is the reset countdowns. The main line, in segment order:
+//   [model · depth] context-bar │ 5h │ 7d │ top-model │ spend │ … │ folder · branch │ extra
+// plus, only while subagents run, a second line listing them:
+//   ◐ General×3 · Explore×2 [Haiku 5.5·Med] · Plan [Low]
 // Missing data drops its segment — the bar never shows a fake 0.
 import { shortModelName } from './model.js';
 import type { RenderData } from './types.js';
@@ -129,6 +131,21 @@ function spendSegment(s: RenderData['spendLimit']): string | null {
   return `${OVERLAY}spend:${RESET}${c}${body}${RESET}${countdownSuffix(s.resetsAt)}`;
 }
 
+// Agent type → label: the built-ins with a wordy id get a one-word alias, a
+// plugin namespace ("feature-dev:code-reviewer") is dropped, the first letter
+// is capitalized so every entry reads like Explore / Plan.
+const AGENT_TYPE_ALIAS: Record<string, string> = {
+  'general-purpose': 'General',
+  'claude-code-guide': 'Guide',
+  'statusline-setup': 'Statusline',
+  'web-fetch': 'Fetch',
+};
+function agentTypeLabel(raw: string): string {
+  const t = clean(raw).replace(/^.*:/, '').trim();
+  if (!t) return 'Agent';
+  return cap(AGENT_TYPE_ALIAS[t.toLowerCase()] ?? t.charAt(0).toUpperCase() + t.slice(1), AGENT_TEXT_MAX);
+}
+
 // Agent model: "claude-haiku-5-5" → "Haiku 5.5"; the bare Agent-call alias
 // ("haiku", known before the agent's first request) is just capitalized; a
 // gateway vendor prefix ("moonshotai/…") is dropped.
@@ -138,23 +155,34 @@ function agentModelLabel(raw: string): string {
   return m ? shortModelName(m, m).name : '';
 }
 
-const AGENT_GROUPS = 3;     // most entries shown …
-const AGENT_WIDTH = 80;     // … within this many columns; the rest fold into +N
-const AGENT_TEXT_MAX = 18;  // longest type / model label before an ellipsis
+const AGENT_WIDTH = 100;    // columns the agent line may use when the terminal width is unknown
+const AGENT_WIDTH_MIN = 24; // … and the least it is ever squeezed to
+const AGENT_TEXT_MAX = 24;  // longest type / model label before an ellipsis
 
-// Running subagents: `◐ Explore×2 [Haiku 5.5·Med] ◐ Plan [Opus 5.5·XHigh] +1`.
-// Agents with the same type, model and effort share one entry (×N); missing
-// model / effort just shrink the tag, and no data drops it. The first entry
-// always shows; later ones only while the segment stays within AGENT_WIDTH.
-function agentSegment(agents: RenderData['agents']): string | null {
+// Running subagents, on a line of their own, one glyph for the whole line:
+//   ◐ General×3 · Explore×2 [Haiku 5.5·Med] · Plan [Low] +2
+// The tag only says how an agent differs from the session shown at the head
+// of the line: nothing when it runs the same model and effort, the effort
+// alone when just that differs, model·effort otherwise ("inherit" is the
+// session model by definition). Agents with the same label and tag share one
+// entry (×N). The first entry always shows; later ones only while the line
+// stays within `maxWidth` columns — the rest fold into +N.
+function agentLine(agents: RenderData['agents'], sessionModel: string, sessionEffort: string | null, maxWidth: number): string | null {
   if (agents.length === 0) return null;
+
+  const ownModel = clean(sessionModel).toLowerCase();
+  const ownEffort = sessionEffort ? effortLabel(sessionEffort, EFFORT_SHORT) : '';
 
   const groups = new Map<string, { type: string; tag: string[]; count: number }>();
   for (const a of agents) {
-    const type = cap(clean(a.type) || 'agent', AGENT_TEXT_MAX);
+    const type = agentTypeLabel(a.type);
+    const inherits = !a.model || /^inherit$/i.test(clean(a.model));
+    const model = inherits ? '' : agentModelLabel(a.model!);
+    const sameModel = inherits || model.toLowerCase() === ownModel;
+    const effort = a.effort ? effortLabel(a.effort, EFFORT_SHORT) : '';
     const tag = [
-      a.model ? cap(agentModelLabel(a.model), AGENT_TEXT_MAX) : '',
-      a.effort ? effortLabel(a.effort, EFFORT_SHORT) : '',
+      sameModel ? '' : cap(model, AGENT_TEXT_MAX),
+      sameModel && effort === ownEffort ? '' : effort,
     ].filter(Boolean);
     const key = [type, ...tag].join('\0'); // clean() already removed any \0
     const g = groups.get(key);
@@ -162,27 +190,29 @@ function agentSegment(agents: RenderData['agents']): string | null {
     else groups.set(key, { type, tag, count: 1 });
   }
 
+  const sep = `${OVERLAY} · ${RESET}`;
   const parts: string[] = [];
-  let width = 0;
+  let width = 2;  // "◐ "
   let hidden = 0; // once one entry is folded, every later one is too (order stays stable)
   for (const g of groups.values()) {
     const count = g.count > 1 ? `×${g.count}` : '';
     const tag = g.tag.length > 0 ? ` [${g.tag.join('·')}]` : '';
-    const cols = Array.from(`◐ ${g.type}${count}${tag}`).length + (parts.length > 0 ? 1 : 0);
-    if (hidden > 0 || (parts.length > 0 && (parts.length >= AGENT_GROUPS || width + cols > AGENT_WIDTH))) {
+    const cols = Array.from(`${g.type}${count}${tag}`).length + (parts.length > 0 ? 3 : 0);
+    // Leave room for the " +N" that folding the rest would add
+    const room = maxWidth - (parts.length + 1 < groups.size ? 2 + String(agents.length).length : 0);
+    if (hidden > 0 || (parts.length > 0 && width + cols > room)) {
       hidden += g.count;
       continue;
     }
     width += cols;
     const inner = g.tag.map(t => `${SUBTEXT}${t}${RESET}`).join(`${OVERLAY}·${RESET}`);
     parts.push(
-      `${TEAL}◐${RESET} ${TEXT}${g.type}${RESET}` +
+      `${TEXT}${g.type}${RESET}` +
       (count ? `${TEAL}${count}${RESET}` : '') +
       (inner ? ` ${OVERLAY}[${RESET}${inner}${OVERLAY}]${RESET}` : ''),
     );
   }
-  if (hidden > 0) parts.push(`${OVERLAY}+${hidden}${RESET}`);
-  return parts.join(' ');
+  return `${TEAL}◐${RESET} ${parts.join(sep)}` + (hidden > 0 ? ` ${OVERLAY}+${hidden}${RESET}` : '');
 }
 
 // The top-model gauge usually resets together with the 7d window —
@@ -191,17 +221,16 @@ function sameReset(a: number | null, b: number | null): boolean {
   return a != null && b != null && Math.abs(a - b) < 60_000;
 }
 
-export function render(data: RenderData): string {
+// `columns` is the terminal width when Claude Code reports it (COLUMNS). It
+// only sizes the agent line; 8 columns are held back for Claude Code's own
+// side spacing (4) and the `padding: 2` that /cc-hud:setup configures.
+export function render(data: RenderData, columns?: number | null): string {
   const segments: string[] = [];
 
   // Model + context bar (variant suffix lives here — it describes context capacity)
   const variant = data.modelVariant ? ` ${OVERLAY}(${data.modelVariant})${RESET}` : '';
   const depth = data.thinkingDepth ? ` ${OVERLAY}· ${effortLabel(data.thinkingDepth)}${RESET}` : '';
   segments.push(`${OVERLAY}[${RESET}${BLUE}${clean(data.model)}${RESET}${depth}${OVERLAY}]${RESET} ${progressBar(data.contextPercent)}${variant}`);
-
-  // Agents (if any)
-  const agentStr = agentSegment(data.agents);
-  if (agentStr) segments.push(agentStr);
 
   // Rate limits: 5h │ 7d │ top-model weekly gauge
   // A stale gauge (no successful refresh for 30 min) is prefixed with ~ so
@@ -238,5 +267,13 @@ export function render(data: RenderData): string {
     segments.push(`${TEAL}${clean(data.extra)}${RESET}`);
   }
 
-  return segments.join(` ${OVERLAY}│${RESET} `);
+  const line = segments.join(` ${OVERLAY}│${RESET} `);
+
+  // Agents get a second line, present only while some run: the main line
+  // keeps its width and nothing on it shifts when agents start or stop.
+  const width = columns != null && Number.isFinite(columns) && columns > 0
+    ? Math.max(AGENT_WIDTH_MIN, Math.floor(columns) - 8)
+    : AGENT_WIDTH;
+  const agents = agentLine(data.agents, data.model, data.thinkingDepth, width);
+  return agents ? `${line}\n${agents}` : line;
 }

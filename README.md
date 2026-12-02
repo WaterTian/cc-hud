@@ -24,12 +24,12 @@
 <h1 align="center">CC-HUD</h1>
 
 <p align="center">
-  <strong>A compact, single-line statusline plugin for <a href="https://claude.ai/claude-code">Claude Code</a> — and a one-command native footer preset for <a href="https://github.com/openai/codex">Codex CLI</a></strong><br/>
+  <strong>A compact statusline plugin for <a href="https://claude.ai/claude-code">Claude Code</a> — and a one-command native footer preset for <a href="https://github.com/openai/codex">Codex CLI</a></strong><br/>
   <sub>Crash-free, zero-dependency status bar — model · thinking depth · context · agents · rate limits · top-model gauge · folder · branch</sub>
 </p>
 
 <p align="center">
-  <code>Model · Depth</code> &nbsp;&rarr;&nbsp; <code>Context</code> &nbsp;&rarr;&nbsp; <code>Agents</code> &nbsp;&rarr;&nbsp; <code>Rate Limits</code> &nbsp;&rarr;&nbsp; <code>Top Model</code>
+  <code>Model · Depth</code> &nbsp;&rarr;&nbsp; <code>Context</code> &nbsp;&rarr;&nbsp; <code>Rate Limits</code> &nbsp;&rarr;&nbsp; <code>Top Model</code> &nbsp;&rarr;&nbsp; <code>Workspace</code> &nbsp;&rarr;&nbsp; <code>Agents (own line)</code>
   <br/>
   <sub>everything you need, nothing you don't.</sub>
 </p>
@@ -79,7 +79,7 @@
 <tr>
   <td align="center" width="14%"><h3>█▌</h3><b>Context Bar</b><br/><sub>1/8-precision blocks<br/>80-level granularity</sub></td>
   <td align="center" width="17%"><h3>★</h3><b>Depth & Top Model</b><br/><sub>Thinking-depth badge<br/>Opus/Fable weekly gauge</sub></td>
-  <td align="center" width="17%"><h3>◐</h3><b>Agents</b><br/><sub>Running subagents<br/>type · model · depth</sub></td>
+  <td align="center" width="17%"><h3>◐</h3><b>Agents</b><br/><sub>Own line while they run<br/>type · model · depth</sub></td>
   <td align="center" width="17%"><h3>%</h3><b>Rate Limits</b><br/><sub>5h / 7d / spend cap<br/>+ reset countdown</sub></td>
   <td align="center" width="17%"><h3>⎇</h3><b>Workspace</b><br/><sub>folder · branch*<br/>+ dirty marker</sub></td>
   <td align="center" width="17%"><h3>◧</h3><b>Color</b><br/><sub><a href="https://github.com/catppuccin/catppuccin">Catppuccin Mocha</a><br/>dual-tone gradient</sub></td>
@@ -283,7 +283,7 @@ cc-hud shows your current **thinking depth** (the model's reasoning effort — `
 - **`—%`** in the context bar — Claude Code has not reported usage yet (start of session, or right after `/compact` until the next API call); it is not an empty context.
 - **Branch markers** — `*` = uncommitted changes; `?` = `git status` failed or exceeded its 800 ms budget (unknown, never shown as clean).
 - Any other `rate_limits` window Claude Code adds later is listed as-is (`one day:7%`) rather than dropped.
-- **Subagents** — `◐ Explore×2 [Haiku 5.5·Med]`: type, how many run with the same setup, and the model · effort each one actually runs with (not the parent's). Up to three entries within ~80 columns; the rest fold into `+N`. They come from Claude Code's per-agent meta files next to the transcript (`<session>/subagents/agent-*.meta.json`, written at launch and marked `finished` at the end), so they stay visible for the whole run regardless of transcript size; an unfinished meta whose agent transcript has not grown for 15 minutes (a killed session) is ignored. Model and effort are read from the agent's own transcript (`agent-*.jsonl`: last 64 KB, first 256 KB as fallback); until its first API request only the alias passed to the Agent call (`[Haiku]`) is known, and backends without effort show just the model. Older builds that ran agents synchronously are still detected from the last 64 KB of the transcript. If you want per-subagent rows, Claude Code's own `subagentStatusLine` setting complements cc-hud.
+- **Subagents** — while any run, a second line appears under the status line: `◐ General×3 · Explore×2 [Haiku 5.5·Med] · Plan [Low]`. The main line is untouched (nothing on it moves or gets pushed off-screen when agents start or stop) and the extra line goes away with the last agent. One glyph, then each type with how many run the same setup. Wordy built-in types get a one-word alias (`general-purpose` → `General`, `claude-code-guide` → `Guide`, `web-fetch` → `Fetch`, `statusline-setup` → `Statusline`), a plugin namespace like `feature-dev:` is dropped, the first letter is capitalized, and anything over 24 characters is cut. The tag shows only how an agent differs from the session on the line above: nothing when it runs the same model and effort, the effort alone when just that differs, `model·effort` otherwise — always what the agent actually runs with, not what the parent does. The line fits the terminal: Claude Code passes its width in `COLUMNS`, cc-hud lists as many entries as fit and folds the rest into `+N` (100 columns when the width is unknown). They come from Claude Code's per-agent meta files next to the transcript (`<session>/subagents/agent-*.meta.json`, written at launch and marked `finished` at the end), so they stay visible for the whole run regardless of transcript size; an unfinished meta whose agent transcript has not grown for 15 minutes (a killed session) is ignored. Model and effort are read from the agent's own transcript (`agent-*.jsonl`: last 64 KB, first 256 KB as fallback); until its first API request only the alias passed to the Agent call (`[Haiku]`) is known (no alias, or `inherit`, counts as the session model), and backends without effort show just the model. Older builds that ran agents synchronously are still detected from the last 64 KB of the transcript. If you want per-subagent rows, Claude Code's own `subagentStatusLine` setting complements cc-hud.
 
 ### Environment variables
 

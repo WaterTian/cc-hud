@@ -1,6 +1,6 @@
 # cc-hud — agent reference
 
-Compact single-line status bar for Claude Code, plus a one-command native footer
+Compact status bar for Claude Code (one line, plus an agent line only while subagents run), plus a one-command native footer
 preset for Codex CLI. This file is the machine-oriented reference: exact commands
 with expected output, the runtime contract, every file, process and endpoint the
 tool touches, and the invariants to keep when changing it. The human tour is
@@ -10,15 +10,18 @@ Keep the three in sync when behaviour changes.
 ## What it renders
 
 ```
-[Fable 5.1 · XHigh] █▊░░░░░░░░ 18% (1M) │ ◐ Explore×2 [Haiku 5.5·Med] │ 5h:1% (4.5h) │ 7d:35% (4.1d) │ Fable:51% │ spend:$12/$50 (3d) │ cc-hud · main*
+[Fable 5.1 · XHigh] █▊░░░░░░░░ 18% (1M) │ 5h:1% (4.5h) │ 7d:35% (4.1d) │ Fable:51% │ spend:$12/$50 (3d) │ cc-hud · main*
+◐ General×3 · Explore×2 [Haiku 5.5·Med] · Plan [Low]
 ```
+
+The second line exists only while subagents run; otherwise the output is the first line alone.
 
 | Segment | Source | Shown when |
 | --- | --- | --- |
 | `[Fable 5.1 · XHigh]` | `model.id` (fallback `display_name`), `effort.level` (fallback: transcript) | always; depth only when an effort is known |
 | `█▊░░░░░░░░ 18%` | `context_window.used_percentage`, else derived from `current_usage` tokens ÷ `context_window_size` | always; `—%` until Claude Code reports usage (session start, right after `/compact`) |
 | `(1M)` | `[1m]` suffix in `model.id`, or `context_window_size ≥ 1_000_000` | extended-context sessions |
-| `◐ Explore×2 [Haiku 5.5·Med]` | `<transcript dir>/<session>/subagents/agent-*.meta.json` without `finished: true` (Claude Code writes one per Agent call at launch, async); fallback: a transcript-tail `Agent` tool_use with no `tool_result` (older synchronous builds). Model · effort: the agent's own `agent-*.jsonl` — newest `api-request` (`params.model`, `params.output_config.effort`; `querySource` must start with `agent`) or `assistant` line (`requestedModel` / `message.model`, `effort`; `<synthetic>` skipped) in the last 64 KB, else the first in the first 256 KB; else `meta.model` (the Agent-call alias). `meta.pickedEffortModel` is the parent's model — never used | while a subagent runs; same type + model + effort merge into `×N`; ≤ 3 entries within 80 columns, the rest fold into `+N`; an unfinished meta idle for > 15 min is ignored |
+| `◐ General×3 · Explore×2 [Haiku 5.5·Med]` (second line) | `<transcript dir>/<session>/subagents/agent-*.meta.json` without `finished: true` (Claude Code writes one per Agent call at launch, async); fallback: a transcript-tail `Agent` tool_use with no `tool_result` (older synchronous builds). Model · effort: the agent's own `agent-*.jsonl` — newest `api-request` (`params.model`, `params.output_config.effort`; `querySource` must start with `agent`) or `assistant` line (`requestedModel` / `message.model`, `effort`; `<synthetic>` skipped) in the last 64 KB, else the first in the first 256 KB; else `meta.model` (the Agent-call alias). `meta.pickedEffortModel` is the parent's model — never used | while a subagent runs, on its own line below the main one; one `◐`, entries joined by ` · `; wordy built-in types get an alias (`general-purpose` → `General`, `claude-code-guide` → `Guide`, `web-fetch` → `Fetch`, `statusline-setup` → `Statusline`), a plugin namespace is dropped, first letter capitalized, 24-char cap; the tag lists only what differs from the session model · effort (same → no tag, same model → effort only; no model / `inherit` = session model); same label + tag merge into `×N`; as many entries as fit in `COLUMNS − 8` (100 columns when `COLUMNS` is unset), the rest fold into `+N`, the first entry always shows; an unfinished meta idle for > 15 min is ignored |
 | `5h:1% (4.5h)` / `7d:35% (4.1d)` | `rate_limits.five_hour` / `seven_day` (`used_percentage`, `resets_at`); MiniMax quota on that backend | subscription sessions (absent for API-key sessions) |
 | `Fable:51%` | OAuth usage endpoint, via the detached refresher's cache | official backend with rate limits; `~` prefix = cache older than 30 min |
 | `spend:$12/$50 (3d)` | `rate_limits.spend_limit` | when the org sets a spend cap; bare `%` if dollar figures are absent |
@@ -80,9 +83,10 @@ command output and nonzero exit codes on failure.
 - **Input**: Claude Code's statusline JSON on stdin ([schema](https://code.claude.com/docs/en/statusline)).
   Fields read are typed in [src/types.ts](src/types.ts) (`StdinData`); everything else
   is ignored. Empty, malformed or non-object stdin renders the bare `[Claude]` line.
-- **Output**: exactly one line on stdout, ANSI-256 coloured, then exit 0 — always, including
+- **Output**: one write to stdout, ANSI-256 coloured, then exit 0 — always, including
   on internal errors (the fallback line) and at the hard timeout (the stdin-only line: model,
-  context, limits, no collector segments). A second line would corrupt the status bar.
+  context, limits, no collector segments). It is one line, or two while subagents run (the
+  agent line; Claude Code shows each stdout line as a status-bar row). Nothing else may add a line.
 - **Timing**: ~30 ms typical. Hard exit at 2 s (`setTimeout(...).unref()` in `src/index.ts`);
   git calls 800 ms each; inline third-party fetches 1.2 s. A slow source only drops its own segment.
 - **No persistent state** in the process; one fresh process per tick.
@@ -115,6 +119,7 @@ collectors have no switch; they only run when `ANTHROPIC_BASE_URL` matches their
 | --- | --- |
 | `CLAUDE_CONFIG_DIR` | Claude Code's config dir (default `~/.claude`): credentials, `installed_plugins.json`, launcher location |
 | `CC_HUD_NO_REFRESH=1` | Never spawn the refresher (no network at all on the official backend) |
+| `COLUMNS` | Terminal width, set by Claude Code for the statusline command. Sizes the agent line only (`COLUMNS − 8`: 4 for Claude Code's side spacing, 4 for the `padding: 2` setup writes). Unset / not a positive integer → 100 columns |
 | `CC_HUD_EXTRA_FILE=<path>` | Show the file's first line as the extra segment (beats DeepSeek / GLM) |
 | `CC_HUD_CURL=<path>` | curl binary for proxied requests and the WAF fallback (default `curl`) |
 | `HTTPS_PROXY` / `https_proxy` / `ALL_PROXY` / `all_proxy` | Refresher goes through curl only (native `fetch` ignores proxies, so it is skipped rather than leak the token) |
@@ -231,9 +236,10 @@ or model requests); it needs a local Codex ≥ 0.166.0.
 1. **One stdout write per tick** — go through `emit()` in `src/index.ts`; never `console.log` elsewhere. The hard timeout and the catch-all both emit the stdin-only line, never nothing.
 2. **No network inside a tick on the official backend** — `src/claude.ts` reads the cache; fetching belongs in `refreshClaudePlan()`. Inline collectors keep `INLINE_TIMEOUT_MS` (1.2 s) so the 2 s hard exit is never reached.
 3. **Unknown is not zero** — missing usage renders `—%`, a failed `git status` renders `?`, a stale gauge / balance / quota gets `~`, a finished agent is gone and a dead one times out. Never collapse a failure into a reassuring value.
-4. **Every IO in try/catch**, degrading to a shorter line. The process must exit 0 with one line even when everything fails.
+4. **Every IO in try/catch**, degrading to a shorter line. The process must exit 0 with a line even when everything fails.
 5. **Free text is untrusted** — anything from stdin, the transcript, git or an API passes through `clean()` in `src/render.ts`.
 6. **Zero dependencies, Node ≥ 18 at runtime** — Node built-ins only; no Node 22-only APIs in `src/`.
+7. **The main line is the same with or without agents** — agents only ever add the second line; they never take width from, or reorder, the first.
 7. **`dist/` is committed** — run `npm test` (which builds) and commit `dist/` with the source change.
 8. **Secrets stay out of argv and logs** — curl gets its config on stdin; tokens are never written to the cache.
 9. **Codex config is written only by the explicit `codex` commands** — three `tui.*` keys through `config/batchWrite` with `expectedVersion`, never by editing TOML text, never from a statusline tick. Every write is re-read and verified; every "ours vs. user-edited" decision errs on the side of leaving the user's value alone.
