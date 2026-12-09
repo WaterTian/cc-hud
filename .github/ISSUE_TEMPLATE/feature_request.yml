@@ -1,0 +1,33 @@
+name: Feature request
+description: Propose a new segment or a change in behaviour
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        cc-hud stays small on purpose: zero runtime dependencies, and no network request inside a status-line tick on the official backend. Proposals that need either are still welcome here — discussing them first is the point of this form. See [CONTRIBUTING.md](https://github.com/WaterTian/cc-hud/blob/main/CONTRIBUTING.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What can't you see or do today? An example of your setup helps (backend, terminal width, subscription or API key).
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed segment or behaviour
+      description: What the status bar should show, and when. A mock-up line is ideal.
+      placeholder: "[Fable 5.1 · XHigh] █▊░░░░░░░░ 18% │ ..."
+  - type: dropdown
+    id: needs
+    attributes:
+      label: Does it need a network call or a new dependency?
+      options:
+        - Neither
+        - A network call
+        - A new dependency
+        - Both
+        - Not sure
+    validations:
+      required: true

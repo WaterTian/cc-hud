@@ -78,13 +78,17 @@ function displayWidth(s) {
     }
     return w;
 }
+// `text` in a color — and nothing at all for an empty string, so a part of
+// the bar that has no cells (nothing filled at 0 %, nothing left at 100 %, no
+// bar at all on a narrow terminal) does not leave bare color codes behind.
+const paint = (c, text) => (text ? `${c}${text}${RESET}` : '');
 // `cells` wide; 0 leaves just the percentage (narrow terminals).
 function progressBar(percent, cells = BAR_WIDTH) {
     const gap = cells > 0 ? ' ' : '';
     // null = current_usage not yet populated (start of session or just after /compact)
     // — render an empty track + dim em-dash so it doesn't look like context reset.
     if (percent === null || !Number.isFinite(percent)) {
-        return `${SURFACE}${TRACK_CHAR.repeat(cells)}${RESET}${gap}${OVERLAY}—%${RESET}`;
+        return `${paint(SURFACE, TRACK_CHAR.repeat(cells))}${gap}${OVERLAY}—%${RESET}`;
     }
     const clamped = Math.max(0, Math.min(100, percent));
     const total = (clamped / 100) * cells;
@@ -92,11 +96,8 @@ function progressBar(percent, cells = BAR_WIDTH) {
     const frac = Math.round((total - full) * 8);
     const empty = cells - full - (frac > 0 ? 1 : 0);
     const c = color(clamped);
-    const bar = c + '█'.repeat(full) +
-        (frac > 0 ? BLOCKS[frac] : '') +
-        RESET + SURFACE +
-        TRACK_CHAR.repeat(Math.max(0, empty)) +
-        RESET;
+    const bar = paint(c, '█'.repeat(full) + (frac > 0 ? BLOCKS[frac] : '')) +
+        paint(SURFACE, TRACK_CHAR.repeat(Math.max(0, empty)));
     return `${bar}${gap}${c}${clamped}%${RESET}`;
 }
 function countdownColor(ms) {

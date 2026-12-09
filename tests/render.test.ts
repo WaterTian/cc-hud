@@ -456,6 +456,22 @@ describe('render', () => {
       assert.ok(main(103, unknown).startsWith('[Fable 5.2 · XHigh] —% (1M) │'));
     });
 
+    // A color code followed straight by the reset colors nothing. The bar used
+    // to leave such spans where it had no cells to draw: no bar at all on a
+    // narrow terminal, nothing filled at 0 %, nothing left at 100 %.
+    it('never emits a color code around nothing, at any width or percentage', () => {
+      const emptySpan = /\x1b\[38;5;\d+m\x1b\[0m/;
+      for (const contextPercent of [null, 0, 17, 100]) {
+        const data = { ...rich(), contextPercent };
+        for (const columns of [undefined, ...Array.from({ length: 124 - 40 + 1 }, (_, i) => 40 + i)]) {
+          const raw = render(data, columns).split('\n')[0];
+          assert.doesNotMatch(raw, emptySpan, `${contextPercent}% at ${columns} columns`);
+        }
+      }
+      // … and the bare percentage is all that is left of a 0-cell bar
+      assert.ok(render(rich(), 104).includes(']\x1b[0m \x1b[38;5;151m17%\x1b[0m'));
+    });
+
     it('then cuts the middle of a long branch name, only as far as needed', () => {
       assert.equal(main(96), '[Fable 5.2 · XHigh] 17% (1M) │ 5h:62% │ 7d:35% │ Fable:51% │ cc-hud · feature/…t-layout*');
       assert.equal(main(91), '[Fable 5.2 · XHigh] 17% (1M) │ 5h:62% │ 7d:35% │ Fable:51% │ cc-hud · featur…ayout*');

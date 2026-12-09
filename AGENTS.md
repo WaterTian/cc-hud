@@ -97,7 +97,8 @@ command output and nonzero exit codes on failure.
   those gets that minimum and Claude Code truncates it. Widths count CJK / emoji as two columns.
   Without `COLUMNS` nothing is shortened.
 - **Timing**: ~30 ms typical. Hard exit at 2 s (`setTimeout(...).unref()` in `src/index.ts`);
-  git calls 800 ms each; inline third-party fetches 1.2 s. A slow source only drops its own segment.
+  git calls 1500 ms each by default (the two run concurrently; `CC_HUD_GIT_TIMEOUT_MS` changes it,
+  100–1900); inline third-party fetches 1.2 s. A slow source only drops its own segment.
 - **No persistent state** in the process; one fresh process per tick.
 
 ## Files, processes, network
@@ -130,6 +131,7 @@ collectors have no switch; they only run when `ANTHROPIC_BASE_URL` matches their
 | `CC_HUD_NO_REFRESH=1` | Never spawn the refresher (no network at all on the official backend) |
 | `COLUMNS` | Terminal width, set by Claude Code for the statusline command. Both lines are fitted to `COLUMNS − 8` (4 for Claude Code's side spacing, 4 for the `padding: 2` setup writes): the main line through the shrink order under [Runtime contract](#runtime-contract), the agent line by folding entries into `+N`. Unset / not a positive integer → main line in full, agent line up to 100 columns |
 | `CC_HUD_EXTRA_FILE=<path>` | Show the file's first line as the extra segment (beats DeepSeek / GLM) |
+| `CC_HUD_GIT_TIMEOUT_MS=<ms>` | Budget for each of the two git calls (default `1500`). A positive integer, clamped to 100–1900 so it ends before the 2 s hard exit; unset / empty / not a plain integer / ≤ 0 → the default. Raise it when the branch goes missing or the marker is `?` on a machine where git is slow (one call measured 0.7–1.3 s on Windows); lower it to give up on git sooner |
 | `CC_HUD_CURL=<path>` | curl binary for proxied requests and the WAF fallback (default `curl`) |
 | `HTTPS_PROXY` / `https_proxy` / `ALL_PROXY` / `all_proxy` | Refresher goes through curl only (native `fetch` ignores proxies, so it is skipped rather than leak the token) |
 | `ANTHROPIC_BASE_URL` | Read-only: selects the backend by substring — `api.anthropic.com` / unset → official; `deepseek`; `bigmodel.cn` / `api.z.ai`; `minimax` (`minimaxi.com` → CN endpoint) |
@@ -150,7 +152,7 @@ Boolean switches: `""`, `0`, `false` mean off; anything else means on (`src/env.
 | `src/render.ts` | Pure renderer: `RenderData` → one coloured line; strips control chars from free text |
 | `src/model.ts` | Model id → display name + `(1M)` variant (`claude-opus-4-7[1m]` → `Opus 4.7`, `1M`) |
 | `src/transcript.ts` | Transcript tail → latest main-chain effort; running subagents from the `subagents/*.meta.json` sidecar (plus synchronous `Agent` calls still awaiting a result), each with the model · effort from its own `agent-*.jsonl` |
-| `src/git.ts` | Folder · branch · dirty marker, 800 ms per git call |
+| `src/git.ts` | Folder · branch · dirty marker; two concurrent git calls, 1500 ms each by default (`gitTimeoutMs()` reads `CC_HUD_GIT_TIMEOUT_MS` per call) |
 | `src/claude.ts` | Top-model weekly gauge: tick reads cache; `refreshClaudePlan()` does the OAuth GET (refresher); a figure from a window that has since reset (`cache.outlived`) is not shown |
 | `src/refresh.ts` | Detached refresher entry: `node refresh.js claude`, 15 s budget (above Keychain 1.5 s + fetch 6 s + curl 6.5 s) |
 | `src/cache.ts` | `~/.cache/cc-hud/<name>.json`; `serveCache` (detached discipline) and `cachedInline` (inline discipline: 30 s retry cooldown after a failure, `stale` flag after 30 min); both return `okTs`, the time the payload was actually fetched; `outlived(resetsAt, okTs)` — reset passed and the figure predates it — is how `claude.ts` and `mmx.ts` drop a previous window's figure; atomic writes |
@@ -169,7 +171,9 @@ Boolean switches: `""`, `0`, `false` mean off; anything else means on (`src/env.
 | `dist/` | Compiled output — **committed**; CI fails if it drifts from `src/` |
 | `tests/` | `node:test` unit + end-to-end tests (`tests/index.test.ts` runs the real `dist/index.js`) |
 | `.github/workflows/ci.yml` | ubuntu / windows / macos × Node 22 / 24 suite, dist-sync check, Node 18 / 20 runtime smoke (both entries + `--help`) |
-| `preview.html`, `cc-hud-preview.{svg,png}` | README hero image source and renders; bump the `?v=` cache param in README when they change |
+| `.github/ISSUE_TEMPLATE/` | Issue forms (`bug_report.yml`, `feature_request.yml`) and `config.yml`, which sends security reports to the private advisory form |
+| `CONTRIBUTING.md`, `SECURITY.md` | Contributor guide (issue first for a new segment / backend / network call / dependency; links to the invariants below) and security policy (what is sensitive, private vulnerability reporting). Both link to headings in this file — keep `Invariants`, `Files, processes, network`, `Development`, `Codex native footer` and `Install for a user` named as they are, or update the links |
+| `preview.html`, `cc-hud-preview.{svg,png}` | README hero image (animated SVG, PNG fallback). The image carries no version number, so a release does not need a re-render; bump the `?v=` cache param in README when it does change. The PNG is a still of the SVG at t = 4.8 s, 1800×700 (headless Chrome at device scale 2 on a 900×350 page with the SVG inlined and its animations paused). `preview.html` is an older design, not the PNG's source |
 
 ## Development
 
@@ -190,10 +194,13 @@ echo '{"model":{"id":"claude-opus-4-7[1m]"},"effort":{"level":"max"},"context_wi
 Exercise the refresher and inspect its cache: `node dist/refresh.js claude && cat ~/.cache/cc-hud/claude-plan.json`.
 
 Timing-sensitive tests: a fixture script written during a test must be executed once before the timed
-run (`tests/index.test.ts` warms its fake `git` with `--warm`). macOS vets a new executable on its first
-exec — about 125 ms idle, over 1 s under load (measured 2026-12) — which outlasts the 800 ms git budget,
-so an unwarmed "hanging" script is killed before it installs its `trap`. To check a test for load
-sensitivity, run four `node scripts/test.cjs` at once; two at once does not show it.
+run (`tests/index.test.ts` and `tests/git.test.ts` warm their fake `git` with `--warm`). macOS vets a new
+executable on its first exec — about 125 ms idle, over 1 s under load (measured 2026-12) — and that time
+comes out of the git budget (1500 ms by default): an unwarmed "hanging" script can be killed before it
+installs its `trap`, and an unwarmed slow one (`sleep 0.9` in `tests/git.test.ts`) can time out when it
+should have answered. Tests that need a cut-off set `CC_HUD_GIT_TIMEOUT_MS` rather than wait out the
+default. To check a test for load sensitivity, run four `node scripts/test.cjs` at once; two at once
+does not show it.
 
 Release: bump the version in `package.json`, `.claude-plugin/plugin.json`,
 `.claude-plugin/marketplace.json`, and root `plugin.json`; `npm test`; commit (title ends with `(vX.Y.Z)`);
@@ -263,7 +270,3 @@ or model requests); it needs a local Codex ≥ 0.166.0.
 10. **Secrets stay out of argv and logs** — curl gets its config on stdin; tokens are never written to the cache.
 11. **Codex config is written only by the explicit `codex` commands** — three `tui.*` keys through `config/batchWrite` with `expectedVersion`, never by editing TOML text, never from a statusline tick. Every write is re-read and verified; every "ours vs. user-edited" decision errs on the side of leaving the user's value alone.
 12. **A fixed quota color is not a health signal** — native Codex colors limits by theme scope, not remaining percentage. Keep the bundled limit accent neutral, describe the limitation in setup/check, and leave theme selection optional because it also changes syntax highlighting.
-
-## Open items
-
-- **Empty SGR spans when the context bar shrinks to 0 cells** (found 2026-12-09): once `fitMainLine` takes the bar to 0 cells, `progressBar()` in `src/render.ts` still wraps zero characters in color codes — `\e[38;5;151m\e[0m\e[38;5;238m\e[0m` with a known percentage, `\e[38;5;238m\e[0m` when it is null. Zero-width and invisible; cosmetic only. Fix: return just the percentage part when `cells === 0`, and assert in `tests/render.test.ts` that a narrow line has no empty SGR span. Ship it with the next release, not on its own.

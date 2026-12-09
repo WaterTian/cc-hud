@@ -32,21 +32,18 @@
     <text x="450" y="46" font-size="12" fill="#7f849c" text-anchor="middle" font-weight="500" letter-spacing="0.5"><tspan fill="#cba6f7" font-weight="600">cc-hud<animate attributeName="fill" values="#cba6f7;#e8d4ff;#cba6f7" dur="4s" repeatCount="indefinite"/></tspan> · claude code statusline</text>
 
     <!-- Heartbeat dot — pulses bright green once per bar cycle, signalling "live". -->
-    <circle cx="780" cy="42" r="3" fill="#a6e3a1" opacity="0">
+    <circle cx="856" cy="42" r="3" fill="#a6e3a1" opacity="0">
       <animate attributeName="opacity" values="0;0;1;0.6;0" keyTimes="0;0.92;0.95;0.98;1" dur="6s" repeatCount="indefinite"/>
     </circle>
-
-    <rect x="800" y="33" width="60" height="18" rx="9" fill="none" stroke="#313244"/>
-    <text x="830" y="46" font-size="10.5" fill="#585b70" text-anchor="middle" letter-spacing="0.7">v0.15.0</text>
   </g>
 
   <!-- Subtitle + stable-launcher pill -->
   <g>
-    <text x="48" y="92" font-size="12" font-style="italic" fill="#585b70">CC-HUD v0.15.0 — <tspan fill="#cba6f7" font-weight="600" font-style="normal">agent line · fits your terminal</tspan> · depth · context · limits</text>
-    <rect x="640" y="79" width="124" height="17" rx="4" fill="#b4befe" fill-opacity="0.08" stroke="#b4befe" stroke-width="1">
+    <text x="48" y="92" font-size="12" font-style="italic" fill="#585b70">CC-HUD — <tspan fill="#cba6f7" font-weight="600" font-style="normal">agent line · fits your terminal</tspan> · depth · context · limits</text>
+    <rect x="582" y="79" width="124" height="17" rx="4" fill="#b4befe" fill-opacity="0.08" stroke="#b4befe" stroke-width="1">
       <animate attributeName="stroke-opacity" values="0.25;0.6;0.25" dur="3s" repeatCount="indefinite"/>
     </rect>
-    <text x="702" y="92" font-size="11" fill="#b4befe" text-anchor="middle" letter-spacing="0.6" font-style="normal">zero-network tick</text>
+    <text x="644" y="92" font-size="11" fill="#b4befe" text-anchor="middle" letter-spacing="0.6" font-style="normal">zero-network tick</text>
   </g>
 
   <!-- Body rows -->

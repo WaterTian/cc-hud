@@ -23,6 +23,7 @@ function run(stdin: string, home: string, extraEnv: Record<string, string> = {})
   delete env.CC_HUD_EXTRA_FILE;
   delete env.CLAUDE_CONFIG_DIR;
   delete env.COLUMNS;
+  delete env.CC_HUD_GIT_TIMEOUT_MS;
   Object.assign(env, extraEnv);
   const t0 = Date.now();
   return new Promise(resolve => {
@@ -226,17 +227,39 @@ describe('dist/index.js end-to-end', () => {
   });
 
   it('prints the stdin-only line at the hard timeout when a collector hangs', { skip: process.platform === 'win32' }, async () => {
-    // A git that ignores SIGTERM keeps its stdout open past execFile's 800 ms kill
+    // A git that ignores SIGTERM outlives execFile's kill at the end of the git
+    // budget (1500 ms by default), so the collector is still pending at 2 s
     const bin = join(home, 'bin');
     mkdirSync(bin, { recursive: true });
     writeFileSync(join(bin, 'git'), '#!/bin/sh\n[ "$1" = "--warm" ] && exit 0\ntrap "" TERM\nsleep 6\n', { mode: 0o755 });
     // macOS vets a freshly written executable on its first exec (~125 ms idle,
-    // over 1 s under load). Unwarmed, the 800 ms SIGTERM can land before the
-    // trap is installed and the "hung" git simply dies.
+    // over 1 s under load). Unwarmed, the SIGTERM at the end of the git budget
+    // can land before the trap is installed and the "hung" git simply dies.
     execFileSync(join(bin, 'git'), ['--warm']);
     const r = await run(JSON.stringify({ ...FULL, workspace: { current_dir: plainDir } }), home, { PATH: `${bin}:${process.env.PATH}` });
     assert.equal(r.code, 0);
     assert.equal(r.out, '[Fable 5.1 · XHigh] ███▊░░░░░░ 37% (1M) │ 5h:11% │ 7d:15% │ spend:$12/$50 │ one day:7%');
     assert.ok(r.ms >= 1900 && r.ms < 4000, `took ${r.ms}ms`);
+  });
+
+  it('a slow git cut off by CC_HUD_GIT_TIMEOUT_MS costs the branch, not the line', { skip: process.platform === 'win32' }, async () => {
+    // Unlike the one above this git dies on SIGTERM, so the tick ends at the
+    // git budget with the folder still shown instead of running into the 2 s exit
+    const bin = join(home, 'bin-slow');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'git'), '#!/bin/sh\n[ "$1" = "--warm" ] && exit 0\nexec sleep 6\n', { mode: 0o755 });
+    execFileSync(join(bin, 'git'), ['--warm']);
+    // No rate_limits: the gauge cache an earlier test left in `home` stays out of it
+    const r = await run(JSON.stringify({
+      model: { id: 'claude-fable-5-1' },
+      context_window: { used_percentage: 10, current_usage: { input_tokens: 1 } },
+      workspace: { current_dir: plainDir },
+    }), home, {
+      PATH: `${bin}:${process.env.PATH}`,
+      CC_HUD_GIT_TIMEOUT_MS: '300',
+    });
+    assert.equal(r.code, 0);
+    assert.equal(r.out, '[Fable 5.1] █░░░░░░░░░ 10% │ notes');
+    assert.ok(r.ms < 1900, `took ${r.ms}ms`);
   });
 });

@@ -16,8 +16,8 @@
 
 <p align="center">
   <picture>
-    <source srcset="https://raw.githubusercontent.com/WaterTian/cc-hud/main/cc-hud-preview.svg?v=0.15.0" type="image/svg+xml" />
-    <img src="https://raw.githubusercontent.com/WaterTian/cc-hud/main/cc-hud-preview.png?v=0.15.0" alt="cc-hud preview — model, thinking depth, context bar, rate limits, top-model gauge, workspace, balance, and the agent line shown while subagents run" width="900" />
+    <source srcset="https://raw.githubusercontent.com/WaterTian/cc-hud/main/cc-hud-preview.svg?v=0.15.1" type="image/svg+xml" />
+    <img src="https://raw.githubusercontent.com/WaterTian/cc-hud/main/cc-hud-preview.png?v=0.15.1" alt="cc-hud preview — model, thinking depth, context bar, rate limits, top-model gauge, workspace, balance, and the agent line shown while subagents run" width="900" />
   </picture>
 </p>
 
@@ -52,19 +52,19 @@
 
 ## Why CC-HUD?
 
-**Problem.** Claude Code's native installer bundles [Bun](https://bun.sh), which has a known memory allocator bug on **Windows** ([oven-sh/bun#25082](https://github.com/oven-sh/bun/issues/25082)). Statusline plugins like [jarrodwatts/claude-hud](https://github.com/jarrodwatts/claude-hud) run **on every tick**, amplifying memory pressure and making `pas panic` crashes far more likely.
+**What you get.** A status bar that asks as little of Claude Code as it can — pure Node.js, zero deps, stateless per call, ~30ms render, 2s hard timeout, one compact line (a second one only while subagents run).
 
-**Solution.** CC-HUD is a **crash-free alternative** — pure Node.js, zero deps, stateless per call, ~30ms render, 2s hard timeout. Designed to keep your status bar running without taking Claude Code down.
+**Where it came from.** CC-HUD began as a workaround. On **Windows**, Claude Code's native installer — which embeds [Bun](https://bun.sh) — kept crashing with `pas panic: deallocation did fail`, and the report tied it to statusline plugins that run **on every tick** ([anthropics/claude-code#42998](https://github.com/anthropics/claude-code/issues/42998)). One cause of that panic was later traced to a garbage-collector bug in Bun and fixed in Bun 1.4.0 ([oven-sh/bun#31409](https://github.com/oven-sh/bun/issues/31409)); whether it was the only cause is not established. As of December 2026 we found no newer report of the `pas panic` itself, but other Bun crashes in Claude Code on Windows are still being reported ([#21875](https://github.com/anthropics/claude-code/issues/21875), [#103732](https://github.com/anthropics/claude-code/issues/103732)). A statusline cannot fix those; it can only stay small, which CC-HUD still does.
 
 > [!TIP]
-> **Windows users:** the native installer's `claude.exe` embeds a Bun runtime — the very source of the `pas panic` crash. The npm build runs on your system Node.js and doesn't have the problem:
+> **Windows users:** this README used to recommend switching to the npm install, because the npm build ran on your system Node.js instead of Bun. That stopped being true in Claude Code 2.1.113 — the npm package now launches the same native binary, so `npm i -g @anthropic-ai/claude-code` no longer changes the runtime. If Claude Code itself crashes, check what you are running and update; fixes to the embedded Bun arrive with Claude Code updates:
 >
 > ```powershell
-> claude doctor                        # check which install you're on
-> npm i -g @anthropic-ai/claude-code   # switch to the npm build
+> claude doctor   # check which version and install you're on
+> claude update   # get the latest build
 > ```
 >
-> **Windows 用户：** 原生安装器的 `claude.exe` 内嵌 Bun 运行时，正是 `pas panic` 崩溃的根源；npm 版跑在系统 Node.js 上，无此问题。用上面两条命令确认安装类型并切换。
+> **Windows 用户：** 本文档以前建议改用 npm 安装，因为当时 npm 版跑在系统 Node.js 上、不经过 Bun。从 Claude Code 2.1.113 起这已不成立：npm 包启动的也是同一个原生二进制，`npm i -g @anthropic-ai/claude-code` 不再改变运行时。Claude Code 本身崩溃时，用上面两条命令确认版本和安装类型并更新——内嵌 Bun 的修复随 Claude Code 更新发布。
 
 > [!NOTE]
 > **Also by WaterTian: [SintBot](https://github.com/sintlab/sintbot).** A self-hosted daemon that runs Claude Code (or Codex) headless on your own machine, so your team can hand it work from a Slack, Feishu or WeCom group. Each group gets its own project, model and permissions, and progress streams back to the chat. PolyForm Shield · `npm i -g sintbot` · [sintbot.com](https://sintbot.com/?utm_source=cc-hud-readme)
@@ -240,7 +240,7 @@ Claude Code ──stdin JSON──→  ~/.claude/bin/cc-hud-launcher.cjs   ← s
                               ▼
                              cc-hud dist/index.js  ──stdout──→ status bar
                               ↘ transcript JSONL (tail 64KB → effort fallback) + <session>/subagents/*.meta.json (running agents) + agent-*.jsonl (their model · effort)
-                              ↘ git symbolic-ref / status (folder · branch*, 800ms budget)
+                              ↘ git symbolic-ref / status (folder · branch*, 1500ms budget)
                               ↘ refresh.js claude (detached → top-model weekly gauge, 5 min cache)
 ```
 
@@ -281,7 +281,7 @@ cc-hud shows your current **thinking depth** (the model's reasoning effort — `
 - **`cc-hud · main*`** — current folder and git branch; `*` marks uncommitted tracked changes. Outside a repo (or on a detached HEAD) only the folder shows. Worktree sessions reuse the branch Claude Code already reports.
 - **`spend:$12/$50 (3d)`** — the gateway spend limit (`rate_limits.spend_limit`), when your org sets one. Falls back to a bare percentage if the dollar figures aren't exposed.
 - **`—%`** in the context bar — Claude Code has not reported usage yet (start of session, or right after `/compact` until the next API call); it is not an empty context.
-- **Branch markers** — `*` = uncommitted changes; `?` = `git status` failed or exceeded its 800 ms budget (unknown, never shown as clean).
+- **Branch markers** — `*` = uncommitted changes; `?` = `git status` failed or exceeded its budget — 1500 ms by default, see `CC_HUD_GIT_TIMEOUT_MS` under [Environment variables](#environment-variables) (unknown, never shown as clean).
 - Any other `rate_limits` window Claude Code adds later is listed as-is (`one day:7%`) rather than dropped.
 - **Subagents** — while any run, a second line appears under the status line: `◐ General×3 · Explore×2 [Haiku 5.5·Med] · Plan [Low]`. The main line is untouched (nothing on it moves or gets pushed off-screen when agents start or stop) and the extra line goes away with the last agent. One glyph, then each type with how many run the same setup. Wordy built-in types get a one-word alias (`general-purpose` → `General`, `claude-code-guide` → `Guide`, `web-fetch` → `Fetch`, `statusline-setup` → `Statusline`), a plugin namespace like `feature-dev:` is dropped, the first letter is capitalized, and anything over 24 characters is cut. The tag shows only how an agent differs from the session on the line above: nothing when it runs the same model and effort, the effort alone when just that differs, `model·effort` otherwise — always what the agent actually runs with, not what the parent does. The line fits the terminal: Claude Code passes its width in `COLUMNS`, cc-hud lists as many entries as fit and folds the rest into `+N` (100 columns when the width is unknown). They come from Claude Code's per-agent meta files next to the transcript (`<session>/subagents/agent-*.meta.json`, written at launch and marked `finished` at the end), so they stay visible for the whole run regardless of transcript size; an unfinished meta whose agent transcript has not grown for 15 minutes (a killed session) is ignored. Model and effort are read from the agent's own transcript (`agent-*.jsonl`: last 64 KB, first 256 KB as fallback); until its first API request only the alias passed to the Agent call (`[Haiku]`) is known (no alias, or `inherit`, counts as the session model), and backends without effort show just the model. Older builds that ran agents synchronously are still detected from the last 64 KB of the transcript. If you want per-subagent rows, Claude Code's own `subagentStatusLine` setting complements cc-hud.
 - **Fits the terminal** — Claude Code passes the terminal width in `COLUMNS`; when the whole line would not fit, cc-hud gives things up in this order instead of letting the end be cut off: reset countdowns (secondary ones, then 7d, then 5h) → context bar narrowed to 5 cells, then just the percentage → the middle of a long branch or folder name (`feature/…t-layout`) → `(1M)` → unknown rate windows → top-model gauge → branch → thinking depth → folder → extra segment. Whatever turns out not to be needed is taken back, so the line stays as full as the width allows. The model, the context percentage and the 5h / 7d / spend figures are never dropped. 8 columns are held back (Claude Code's own spacing plus the `padding: 2` that setup writes). Without `COLUMNS` (older Claude Code, running by hand) the line is drawn in full, as before.
@@ -294,6 +294,7 @@ cc-hud shows your current **thinking depth** (the model's reasoning effort — `
 | `CC_HUD_NO_REFRESH=1` | Never spawn the background usage refresher (no network at all on the official backend). |
 | `COLUMNS` | Read-only: the terminal width Claude Code sets for the statusline command. cc-hud fits both lines to it (minus 8 reserved columns); unset → nothing is shortened. |
 | `CC_HUD_EXTRA_FILE=<path>` | Show the file's first line as an extra segment (see [Other backends](#other-backends)). |
+| `CC_HUD_GIT_TIMEOUT_MS=<ms>` | Per-call budget in milliseconds for the two git calls behind the folder · branch segment (default `1500`, clamped to 100–1900). Raise it if the branch goes missing or shows `?` on a machine where git is slow (Windows, huge repos). |
 | `CC_HUD_CURL=<path>` | curl binary for proxied requests and the WAF fallback (default `curl`). |
 | `CC_HUD_CODEX=<path>` | Codex executable (or npm's `bin/codex.js`) for the `cc-hud … codex` commands when `codex` isn't on `PATH`. |
 | `CODEX_HOME` | Codex's config dir (default `~/.codex`): where `cc-hud … codex` reads `config.toml` and keeps its backups and theme file. |
@@ -347,6 +348,18 @@ Works with `dscode` / `mmcode` / `glmcode` / `ZCode` or any launcher that export
 ### Other backends
 
 Set the `CC_HUD_EXTRA_FILE` env var to any file whose first line is the text to display. See `scripts/ds-balance-cache.sh` for a reference cache implementation.
+
+One place to set it is the `env` block of `~/.claude/settings.json`:
+
+```json
+{
+  "env": {
+    "CC_HUD_EXTRA_FILE": "C:/Users/you/.claude/hud-extra.txt"
+  }
+}
+```
+
+**Windows:** write the path with forward slashes as above, or with doubled backslashes (`C:\\Users\\you\\.claude\\hud-extra.txt`) — in JSON a single backslash starts an escape, so `\t` or `\n` inside a path silently becomes a tab or a newline, and `\U` makes the whole file invalid JSON.
 
 <br/>
 

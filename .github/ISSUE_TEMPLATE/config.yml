@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/WaterTian/cc-hud/security/advisories/new
+    about: Report vulnerabilities privately through GitHub's advisory form, not in a public issue.

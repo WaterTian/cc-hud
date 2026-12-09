@@ -28,7 +28,7 @@ src/
   transcript.ts             — 思考深度（effort）来自 transcript 尾部 64KB；活跃 agent 来自 <session>/subagents/agent-*.meta.json（Claude Code 异步启动 agent 时写入，结束时标 finished；15 分钟无心跳视为死亡），旧版同步 agent 仍走 transcript；每个 agent 的实际模型 / 深度读它自己的 agent-*.jsonl（api-request 的 params.model / output_config.effort 或 assistant 行；尾部 64KB 优先，读不到再读头部 256KB；meta.pickedEffortModel 是父会话模型，不能用）
   render.ts                 — 紧凑渲染（1/8 精度进度条 + ANSI 颜色；自由文本先剥控制字符）。主行不含 agent；有 agent 运行时在主行后加 `\n` 输出第二行 `◐ General×3 · Explore×2 [Haiku 5.5·Med] · Plan [Low] +2`：整行一个 ◐、条目间 ` · `；啰嗦的内置类型用别名（general-purpose → General、claude-code-guide → Guide、web-fetch → Fetch、statusline-setup → Statusline），去掉插件命名空间，首字母大写，24 字符上限；标签只写与主会话不同的部分（模型和深度都相同不显示，仅深度不同只写深度，无模型 / inherit 视为主会话模型）；同名 + 同标签合并 ×N；宽度预算 = COLUMNS − 8（Claude Code 两侧留白 4 + setup 写的 padding 2×2），读不到 COLUMNS 按 100 列，放不下的折叠成 +N，第一条必显示。主行按同一预算收缩（fitMainLine）：按 SHRINK 顺序逐步放弃直到放得下——次要限额的倒计时 → 7d 倒计时 → 5h 倒计时 → 进度条 10 格变 5 格 → 只留百分比 → 分支名中间截断（≥ 12 字符）→ 目录名同理 → (1M) → 未知限额窗口 → 顶级模型周用量 → 分支 → 深度 → 工作区 → extra；然后从后往前把其实不需要的步骤收回（最有价值的先），仍被截断的名字长到剩余空间；模型名、上下文百分比、5h / 7d / spend 百分比永不丢；宽度按显示列算（CJK / emoji 算 2 列）；读不到 COLUMNS 时主行完整输出
   model.ts                  — 模型名美化（claude-opus-4-7[1m] → Opus 4.7 (1M)）
-  git.ts                    — 工作区段：目录名 + 分支 + 脏标记（800ms 预算，--no-optional-locks；status 失败 = 未知，不当 clean）
+  git.ts                    — 工作区段：目录名 + 分支 + 脏标记（两次 git 调用并发，每次默认 1500ms 预算；`CC_HUD_GIT_TIMEOUT_MS` 可改：正整数，钳制到 100–1900，未设 / 空 / 非数字 / ≤ 0 用默认值，每次调用时读取（gitTimeoutMs）；--no-optional-locks；status 失败或超时 = 未知，不当 clean）
   claude.ts                 — 顶级模型周用量（OAuth usage API）：tick 只读缓存，网络全在 refresh.ts；缓存值所属的周窗口已重置（cache.outlived）→ 整段不显示，不拿上一周期的百分比加 ~ 充数
   refresh.ts                — 分离式刷新子进程入口（node refresh.js <kind>，15s 预算 = Keychain 1.5s + 原生 fetch 6s + curl 6.5s 的最坏情况之上，拉取后写缓存）
   cache.ts                  — 缓存约定：~/.cache/cc-hud/<name>.json、原子写；两种纪律：detached（serveCache：tick 只读 + spawn 刷新子进程，TTL / 冷却 / stale 判定）与 inline（cachedInline：采集器 tick 内拉取，失败退回旧值并记 failTs，30s 内不重试；30 分钟没拿到新值标 stale → 渲染加 ~）；两者返回值都带 okTs = 实际拉到数据的时间；outlived(resetsAt, okTs)：重置时间已过、且数值是在重置前拉到的（okTs < resetsAt）= 属于上一个窗口，claude.ts / mmx.ts 据此丢弃；拉取时重置时间就已在过去的算服务端当下的说法，保留
@@ -46,13 +46,16 @@ plugin.json                 — Codex 插件清单（根目录；版本号与另
 skills/codex-setup/SKILL.md — Codex onboarding skill（跑 dist/cli.js … codex）
 assets/cc-hud.tmTheme       — 可选 Codex 主题文件
 dist/                       — 编译输出（提交到仓库，CI 校验与 src 同步）
-tests/*.test.ts(.cjs)       — node:test 单元 + 端到端测试（render / model / transcript / git / http / cache / env / claude / balance / glm / mmx / launcher / index / codex；codex-live 需 CC_HUD_CODEX_LIVE_TEST=1；fixtures/fake-codex.cjs 模拟 app-server；测试里现写的可执行脚本要先执行一次再计时——macOS 首次执行新文件要审查，空闲约 125ms、高负载超 1s（2026-12 实测），会盖过 800ms 的 git 预算，index.test.ts 的假 git 用 `--warm` 预热；查负载敏感的用例就同时跑 4 个 `node scripts/test.cjs`，2 个不够）
+tests/*.test.ts(.cjs)       — node:test 单元 + 端到端测试（render / model / transcript / git / http / cache / env / claude / balance / glm / mmx / launcher / index / codex；codex-live 需 CC_HUD_CODEX_LIVE_TEST=1；fixtures/fake-codex.cjs 模拟 app-server；测试里现写的可执行脚本要先执行一次再计时——macOS 首次执行新文件要审查，空闲约 125ms、高负载超 1s（2026-12 实测），这段时间算在 git 预算（默认 1500ms）里：挂死的假 git 可能还没装上 trap 就被杀掉，慢的假 git（git.test.ts 里 sleep 0.9）会被误判超时，所以 index.test.ts / git.test.ts 的假 git 都先用 `--warm` 预热；查负载敏感的用例就同时跑 4 个 `node scripts/test.cjs`，2 个不够）
 .claude-plugin/marketplace.json — marketplace 入口（`/plugin marketplace add WaterTian/cc-hud` 读它；发版时和 plugin.json 一起 bump）
 .github/workflows/ci.yml    — CI：ubuntu / windows / macos × node 22 / 24 测试矩阵 + dist 同步检查 + node 18 / 20 运行时 smoke
+.github/ISSUE_TEMPLATE/     — issue 表单（bug_report.yml / feature_request.yml）+ config.yml（安全问题引到私密漏洞报告）
+CONTRIBUTING.md             — 贡献说明（英文）：加段 / 后端 / 网络请求 / 依赖先开 issue；要守的不变量指向 AGENTS.md
+SECURITY.md                 — 安全策略（英文）：涉及的凭据与配置、走 GitHub 私密漏洞报告（仓库设置里已开启），不写邮箱
 AGENTS.md                   — 面向 AI agent 的英文参考（运行契约 / 文件与网络 / 环境变量 / 验证与调试 / 不变量），与本文件同步维护
 scripts/ds-balance-cache.sh — DeepSeek 余额写成一行文件给 CC_HUD_EXTRA_FILE 的示例脚本
 scripts/mmx-debug.mjs       — MiniMax 配额接口调试脚本（不进 src）
-preview.html / cc-hud-preview.{svg,png} — README 顶部预览图源文件与产物（图变了再改 README 里的 ?v= 缓存参数）
+preview.html / cc-hud-preview.{svg,png} — README 顶部预览图源文件与产物（图里不写版本号，发版不用重出图；图变了再改 README 里的 ?v= 缓存参数）。PNG 是 SVG 的静帧：把 SVG 内联进一个 900×350 的页面，脚本里 `svg.pauseAnimations(); svg.setCurrentTime(4.8)`（4.8s 时各进度条停稳、agent 行全显），用 headless Chrome `--force-device-scale-factor=2 --window-size=900,350 --screenshot` 截成 1800×700，再用 Pillow `save(optimize=True)` 重存（约 127KB）。preview.html 是更早的旧设计，不是 PNG 的来源
 ```
 
 ## 数据流
@@ -60,7 +63,7 @@ preview.html / cc-hud-preview.{svg,png} — README 顶部预览图源文件与�
 ```
 Claude Code → stdin JSON → cc-hud → stdout → 状态栏
            ↘ transcript JSONL（尾部 64KB → 思考深度 effort）+ <session>/subagents/*.meta.json（活跃 agent）+ agent-*.jsonl（各 agent 的模型 · 深度）
-           ↘ git symbolic-ref / status（目录 · 分支*，800ms 预算）
+           ↘ git symbolic-ref / status（目录 · 分支*，每次调用 1500ms 预算，CC_HUD_GIT_TIMEOUT_MS 可改）
            ↘ ~/.cache/cc-hud/claude-plan.json（只读；过期则 spawn detached refresh.js 后台拉取写回）
 
 Codex（仅显式命令，与 tick 无关）：cc-hud <action> codex → 临时 codex app-server --stdio → config/read → config/batchWrite → $CODEX_HOME/config.toml（只动 tui.status_line / tui.theme / tui.status_line_use_colors）
@@ -71,7 +74,7 @@ Codex（仅显式命令，与 tick 无关）：cc-hud <action> codex → 临时 
 - **无状态** — 每次调用都是独立进程，无内存泄漏风险
 - **尾部读取** — 只读 transcript 最后 64KB，不全量解析；运行中的子 agent 各读自己 agent-*.jsonl 的尾部 64KB（无模型记录时再读头部 256KB，实测单个 < 1ms）
 - **字符串预过滤** — 只对含 `"Agent"` / `"tool_result"` / `"effort"` 的行做 JSON.parse（assistant 行基本都带 effort，省掉的主要是 user / progress 等行）
-- **2s 硬超时** — setTimeout + unref()，超时先输出仅含 stdin 数据的行再退出，不阻塞 Claude Code 也不留空白；第三方采集器的 inline fetch 预算 1.2s，超时只丢该段不丢整行，失败后 30s 冷却不每 tick 重试
+- **2s 硬超时** — setTimeout + unref()，超时先输出仅含 stdin 数据的行再退出，不阻塞 Claude Code 也不留空白；第三方采集器的 inline fetch 预算 1.2s，超时只丢该段不丢整行，失败后 30s 冷却不每 tick 重试；git 每次调用预算默认 1500ms（两次并发，所以也是工作区段的最坏耗时；Windows 上单次 git 实测 0.7–1.3s，原来的 800ms 会让分支消失），超时只丢分支 / 脏标记（`?`），`CC_HUD_GIT_TIMEOUT_MS` 可调到 100–1900，上限留在 2s 硬超时之内
 - **只写一次 stdout** — Claude Code 把 stdout 的每一行都显示成状态栏的一行，所以唯一允许的第二行是 render 输出的 agent 行（仅 agent 运行时）；主行在有无 agent 时完全相同；emit 用 writeSync 同步写（macOS / Windows 的管道是异步的，超时路径紧接着 exit），异常路径输出 stdin 能算出的部分，最差 `[Claude]`
 - **所有 IO try-catch** — 失败静默降级，不崩溃
 - **按终端宽度收缩** — 宽度只来自 COLUMNS 环境变量（Claude Code 为状态栏命令设置；进程没有 TTY，不要用 stty / tput）；新增段要在 render.ts 的 SHRINK 里排位置
@@ -101,13 +104,9 @@ Codex（仅显式命令，与 tick 无关）：cc-hud <action> codex → 临时 
 
 插件用户走 Claude Code marketplace（`/plugin marketplace add WaterTian/cc-hud`），与 npm 发布互不影响；README 的 npm 徽章 / Via npm 段指向 `cc-hud`。
 
-## 待办
-
-- [ ] **`progressBar` 在 0 格时留下空颜色码**（2026-12-09 装 0.15.1 试窄终端时发现）：`fitMainLine` 把上下文进度条收到 0 格后，`src/render.ts` 的 `progressBar()` 仍把颜色码拼在零个字符两侧——有百分比时输出 `\e[38;5;151m\e[0m\e[38;5;238m\e[0m`，百分比为 null 时输出 `\e[38;5;238m\e[0m`。不占列宽、肉眼看不出，只是多几个字节。改法：`cells === 0` 时只返回百分比部分；`tests/render.test.ts` 加断言，窄宽度输出里没有空的 SGR 段。不单独发版，跟下一版一起带上。
-
 ## 环境
 
 - Windows 11，运行时使用 Node.js，不要使用 Bun（内存崩溃问题）
-- Claude Code 必须通过 npm 安装（`npm i -g @anthropic-ai/claude-code`），不要使用原生安装器（native installer）
-  - 原生安装器的 `claude.exe` 内嵌 Bun 运行时，会触发 `pas panic: deallocation did fail` 崩溃
-  - npm 版使用系统 Node.js，稳定无此问题
+- Claude Code 的安装方式已不再影响运行时（2026-12-09 核实）：从 2.1.113 起 npm 包的 `bin` 也是原生二进制（`bin/claude.exe` + 各平台 optionalDependencies，2.1.112 还是 `cli.js`），`npm i -g @anthropic-ai/claude-code` 不再等于“跑在系统 Node.js 上”
+  - 项目起因：原生安装器内嵌的 Bun 在 Windows 上频繁 `pas panic: deallocation did fail`（anthropics/claude-code#42998）。其中一个成因是 Bun 的 GC 写屏障缺失，已在 Bun 1.4.0 修复（oven-sh/bun#31409）；是否唯一成因未确认，Windows 上其他 Bun 崩溃仍有人报
+  - README 的「Why CC-HUD?」和 Windows 提示已按此改写：不再建议“改用 npm 版”，不再把这个崩溃写成现存已知 bug
