@@ -53,8 +53,8 @@
     "catppuccin"
   ],
   "devDependencies": {
-    "@types/node": "^22.0.0",
-    "typescript": "^5.0.0"
+    "@types/node": "22.19.15",
+    "typescript": "5.9.3"
   },
   "publishConfig": {
     "access": "public"

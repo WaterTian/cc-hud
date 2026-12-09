@@ -13,7 +13,7 @@ cc-hud — 精简的 Claude Code 状态栏插件：平时一行，显示模型�
 | 语言 | TypeScript（strict） |
 | 运行时 | Node.js ≥ 18 |
 | 构建 | tsc（ESM, ES2022） |
-| 依赖 | 零外部依赖，仅 Node.js 内置模块 |
+| 依赖 | 零外部依赖，仅 Node.js 内置模块；开发依赖（typescript、@types/node）在 package.json 钉死确切版本，**仓库不放锁文件**（`package-lock.json` 等已 gitignore，CI 用 `npm install`）：仓库根就是插件根，插件带锁文件时 Claude Code 每次安装 / 更新都会跑 `npm ci`（含 devDependencies，2.1.330 实测），给每个用户的插件缓存塞约 26MB 的 typescript |
 | 测试 | node:test（内置；`npm test` 经 scripts/test.cjs 显式枚举 ts/cjs） |
 | 配色 | Catppuccin Mocha（ANSI 256 色） |
 

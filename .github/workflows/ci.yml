@@ -23,7 +23,9 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - run: npm ci
+          # No lockfile on purpose (see .gitignore); devDependencies are pinned in package.json.
+          cache-dependency-path: package.json
+      - run: npm install --no-audit --no-fund
       - run: npm test
         env:
           CC_HUD_NO_REFRESH: '1'
@@ -38,7 +40,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+          cache-dependency-path: package.json
+      - run: npm install --no-audit --no-fund
       - run: npm run build
       - run: git diff --exit-code --stat -- dist/
 
