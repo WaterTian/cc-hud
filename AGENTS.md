@@ -197,7 +197,10 @@ sensitivity, run four `node scripts/test.cjs` at once; two at once does not show
 
 Release: bump the version in `package.json`, `.claude-plugin/plugin.json`,
 `.claude-plugin/marketplace.json`, and root `plugin.json`; `npm test`; commit (title ends with `(vX.Y.Z)`);
-tag `vX.Y.Z`; push branch + tag; `gh release create`; `npm publish` (package `cc-hud`).
+tag `vX.Y.Z`; push branch + tag; `gh release create`; `npm publish` (package `cc-hud`). Then check that
+`https://registry.npmjs.org/-/package/cc-hud/dist-tags` shows the new `latest` and that `dist.shasum` under
+`/cc-hud/<version>` matches the publish log. For a few minutes after publishing, an old `latest` or a 404 on
+the version page is registry lag, not a failure — do not publish again.
 
 ## Codex native footer
 
@@ -256,7 +259,11 @@ or model requests); it needs a local Codex ≥ 0.166.0.
 6. **Zero dependencies, Node ≥ 18 at runtime** — Node built-ins only; no Node 22-only APIs in `src/`.
 7. **The main line is the same with or without agents** — agents only ever add the second line; they never take width from, or reorder, the first.
 8. **Shortening is driven by `COLUMNS` only** — without it the line is drawn in full. New segments need a place in `SHRINK` (`src/render.ts`); the model, the context percentage and the 5h / 7d / spend figures have none on purpose.
-7. **`dist/` is committed** — run `npm test` (which builds) and commit `dist/` with the source change.
-8. **Secrets stay out of argv and logs** — curl gets its config on stdin; tokens are never written to the cache.
-9. **Codex config is written only by the explicit `codex` commands** — three `tui.*` keys through `config/batchWrite` with `expectedVersion`, never by editing TOML text, never from a statusline tick. Every write is re-read and verified; every "ours vs. user-edited" decision errs on the side of leaving the user's value alone.
-10. **A fixed quota color is not a health signal** — native Codex colors limits by theme scope, not remaining percentage. Keep the bundled limit accent neutral, describe the limitation in setup/check, and leave theme selection optional because it also changes syntax highlighting.
+9. **`dist/` is committed** — run `npm test` (which builds) and commit `dist/` with the source change.
+10. **Secrets stay out of argv and logs** — curl gets its config on stdin; tokens are never written to the cache.
+11. **Codex config is written only by the explicit `codex` commands** — three `tui.*` keys through `config/batchWrite` with `expectedVersion`, never by editing TOML text, never from a statusline tick. Every write is re-read and verified; every "ours vs. user-edited" decision errs on the side of leaving the user's value alone.
+12. **A fixed quota color is not a health signal** — native Codex colors limits by theme scope, not remaining percentage. Keep the bundled limit accent neutral, describe the limitation in setup/check, and leave theme selection optional because it also changes syntax highlighting.
+
+## Open items
+
+- **Empty SGR spans when the context bar shrinks to 0 cells** (found 2026-12-09): once `fitMainLine` takes the bar to 0 cells, `progressBar()` in `src/render.ts` still wraps zero characters in color codes — `\e[38;5;151m\e[0m\e[38;5;238m\e[0m` with a known percentage, `\e[38;5;238m\e[0m` when it is null. Zero-width and invisible; cosmetic only. Fix: return just the percentage part when `cells === 0`, and assert in `tests/render.test.ts` that a narrow line has no empty SGR span. Ship it with the next release, not on its own.

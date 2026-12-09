@@ -97,8 +97,13 @@ Codex（仅显式命令，与 tick 无关）：cc-hud <action> codex → 临时 
 2. `npm test` 全过，`git diff -- dist/` 已随源码一起变更
 3. 单 commit（标题带 `(vX.Y.Z)`）→ `git tag vX.Y.Z` → `git push origin main && git push origin vX.Y.Z` → `gh release create vX.Y.Z --notes-file <notes>`
 4. `npm publish`（npm 包名 **`cc-hud`**，唯一维护者 watertian）。`@watertian/cc-hud` 停在 0.9.4 并已废弃，不要再往那个名字发
+5. 核对：`https://registry.npmjs.org/-/package/cc-hud/dist-tags` 的 `latest` 变成新版、`/cc-hud/<版本>` 的 `dist.shasum` 与 publish 日志一致。刚发完几分钟内 latest 还是旧版、版本页 404 都是 registry 处理延迟，不要重发
 
 插件用户走 Claude Code marketplace（`/plugin marketplace add WaterTian/cc-hud`），与 npm 发布互不影响；README 的 npm 徽章 / Via npm 段指向 `cc-hud`。
+
+## 待办
+
+- [ ] **`progressBar` 在 0 格时留下空颜色码**（2026-12-09 装 0.15.1 试窄终端时发现）：`fitMainLine` 把上下文进度条收到 0 格后，`src/render.ts` 的 `progressBar()` 仍把颜色码拼在零个字符两侧——有百分比时输出 `\e[38;5;151m\e[0m\e[38;5;238m\e[0m`，百分比为 null 时输出 `\e[38;5;238m\e[0m`。不占列宽、肉眼看不出，只是多几个字节。改法：`cells === 0` 时只返回百分比部分；`tests/render.test.ts` 加断言，窄宽度输出里没有空的 SGR 段。不单独发版，跟下一版一起带上。
 
 ## 环境
 
