@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -271,10 +271,10 @@ describe('mmx quota', () => {
       nextResponse = new Response(JSON.stringify({
         model_remains: [{
           model_name: 'general',
-          remains_time: 1000,
+          remains_time: 3_600_000,
           current_interval_remaining_percent: 75,
           current_weekly_remaining_percent: 75,
-          weekly_remains_time: 2000,
+          weekly_remains_time: 86_400_000,
         }],
       }));
       const { getMmxQuota } = await importMmx();
@@ -291,10 +291,10 @@ describe('mmx quota', () => {
       nextResponse = new Response(JSON.stringify({
         model_remains: [{
           model_name: 'general',
-          remains_time: 1000,
+          remains_time: 3_600_000,
           current_interval_remaining_percent: 75,
           current_weekly_remaining_percent: 75,
-          weekly_remains_time: 2000,
+          weekly_remains_time: 86_400_000,
         }],
       }));
       const { getMmxQuota } = await importMmx();
@@ -308,6 +308,66 @@ describe('mmx quota', () => {
       nextError = new Error('network down');
       const r2 = await getMmxQuota();
       assert.deepEqual(r1, r2, 'should return stale cache on fetch failure');
+    });
+
+    // A cached figure can outlive its window when the endpoint keeps failing
+    // (or, for up to 5 minutes, simply because the cache is still current).
+    const seed = (payload: Record<string, number>, ts: number, okTs?: number) => {
+      mkdirSync(join(tmpHome, '.cache', 'cc-hud'), { recursive: true });
+      writeFileSync(join(tmpHome, '.cache', 'cc-hud', 'mmx-quota.json'), JSON.stringify({ payload, ts, ...(okTs == null ? {} : { okTs }) }));
+    };
+
+    it('leaves out the 5h window once it has reset since the fetch, keeps 7d', async () => {
+      const now = Date.now();
+      const fetched = now - 2 * 3_600_000;
+      seed({ fiveHourUsedPct: 25, fiveHourResetsAt: now - 60_000, sevenDayUsedPct: 5, sevenDayResetsAt: now + 86_400_000 }, fetched, fetched);
+      nextError = new Error('network down');
+      const { getMmxQuota } = await importMmx();
+      assert.deepEqual(await getMmxQuota(), {
+        payload: { sevenDayUsedPct: 5, sevenDayResetsAt: now + 86_400_000 },
+        stale: true,
+        okTs: fetched,
+      });
+    });
+
+    it('does so inside the 5-minute TTL as well, without fetching', async () => {
+      const now = Date.now();
+      seed({ fiveHourUsedPct: 99, fiveHourResetsAt: now - 30_000, sevenDayUsedPct: 5, sevenDayResetsAt: now + 86_400_000 }, now - 120_000, now - 120_000);
+      const { getMmxQuota } = await importMmx();
+      const r = await getMmxQuota();
+      assert.equal(fetchCalls.length, 0);
+      assert.deepEqual(r?.payload, { sevenDayUsedPct: 5, sevenDayResetsAt: now + 86_400_000 });
+      assert.equal(r?.stale, false);
+    });
+
+    it('returns null when both windows have reset — also for an entry written before okTs existed', async () => {
+      const now = Date.now();
+      const fetched = now - 30 * 86_400_000;
+      seed({ fiveHourUsedPct: 25, fiveHourResetsAt: fetched + 3_600_000, sevenDayUsedPct: 5, sevenDayResetsAt: fetched + 5 * 86_400_000 }, fetched);
+      nextError = new Error('network down');
+      const { getMmxQuota } = await importMmx();
+      assert.equal(await getMmxQuota(), null);
+    });
+
+    it('keeps a window the server reported with no time left', async () => {
+      nextResponse = new Response(JSON.stringify({
+        model_remains: [{
+          model_name: 'general',
+          remains_time: 0,
+          current_interval_remaining_percent: 40,
+          current_weekly_remaining_percent: 90,
+          weekly_remains_time: 0,
+        }],
+      }));
+      const { getMmxQuota } = await importMmx();
+      const fresh = await getMmxQuota();
+      await new Promise(r => setTimeout(r, 5));
+      const cached = await getMmxQuota();
+      assert.equal(fetchCalls.length, 1);
+      for (const r of [fresh, cached]) {
+        assert.equal(r?.payload.fiveHourUsedPct, 60);
+        assert.equal(r?.payload.sevenDayUsedPct, 10);
+      }
     });
   });
 });

@@ -15,7 +15,11 @@ import { join } from 'node:path';
 // directly — bearer token included — before the fallback ever runs, so the
 // request would bypass the proxy the user configured. curl ships with macOS,
 // Windows 10+, and Linux.
-const DEFAULT_TIMEOUT_MS = 2000;
+// fetchJson's budget per transport. It runs in the detached refresher, so it
+// can wait: a local proxy alone can take over 2 s for the TLS handshake
+// (2.1–2.4 s measured 2026-12, 3.3 s for the whole call) — under the former
+// 2 s budget every refresh timed out and the gauge froze on its last value.
+const DEFAULT_TIMEOUT_MS = 6000;
 // Inline collectors (balance / quota on a cache miss) run inside the tick:
 // their fetch must end well before index.ts's 2 s hard exit, or a hung
 // endpoint blanks the whole bar instead of just its own segment.

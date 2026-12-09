@@ -13,6 +13,14 @@ import { envFlag } from './env.js';
 export const TTL = 5 * 60 * 1000; // payload considered current
 export const REFRESH_COOLDOWN = 30 * 1000; // min gap between refresher spawns
 export const STALE_MS = 30 * 60 * 1000; // no successful fetch for this long → stale
+// A figure fetched before its window ended says nothing about the window
+// running now: once `resetsAt` has passed it is the previous window's
+// percentage, and a ~ would only call it "a bit old". Collectors drop such a
+// figure until a fetch brings the new one. A reset time that was already past
+// when the figure was fetched is the server's own current statement — kept.
+export function outlived(resetsAt, okTs, now = Date.now()) {
+    return resetsAt != null && resetsAt <= now && (okTs == null || okTs < resetsAt);
+}
 export const cacheDir = () => join(homedir(), '.cache', 'cc-hud');
 const file = (name) => join(cacheDir(), `${name}.json`);
 export function readCache(name) {
@@ -68,7 +76,7 @@ function spawnRefresh(kind) {
 function serve(entry, now) {
     if (!entry?.payload)
         return null;
-    return { payload: entry.payload, stale: entry.okTs == null || now - entry.okTs > STALE_MS };
+    return { payload: entry.payload, stale: entry.okTs == null || now - entry.okTs > STALE_MS, okTs: entry.okTs ?? null };
 }
 // Tick side — NO network, ever. Serves the cache (stale is fine: better a
 // 5-min-old figure than a blocked statusline) and, once the TTL has passed,
@@ -98,7 +106,9 @@ export async function cachedInline(name, fetcher) {
     const cached = readCache(name);
     const now = Date.now();
     const okTs = cached?.okTs ?? cached?.ts; // entries written before okTs existed
-    const old = () => cached?.payload != null ? { payload: cached.payload, stale: okTs == null || now - okTs > STALE_MS } : null;
+    const old = () => cached?.payload != null
+        ? { payload: cached.payload, stale: okTs == null || now - okTs > STALE_MS, okTs: okTs ?? null }
+        : null;
     if (cached?.payload != null && now - cached.ts < TTL)
         return old();
     if (cached?.failTs != null && now - cached.failTs < REFRESH_COOLDOWN)
@@ -112,6 +122,9 @@ export async function cachedInline(name, fetcher) {
         writeCache(name, { payload: cached?.payload ?? null, ts: cached?.ts ?? 0, okTs, failTs: now });
         return old();
     }
-    writeCache(name, { payload: fresh, ts: now, okTs: now });
-    return { payload: fresh, stale: false };
+    // Stamped on arrival, not at the start of the tick: okTs is compared with
+    // reset times the fetcher derives from its own clock (see outlived).
+    const fetched = Date.now();
+    writeCache(name, { payload: fresh, ts: fetched, okTs: fetched });
+    return { payload: fresh, stale: false, okTs: fetched };
 }

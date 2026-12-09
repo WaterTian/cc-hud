@@ -29,12 +29,12 @@ src/
   render.ts                 — 紧凑渲染（1/8 精度进度条 + ANSI 颜色；自由文本先剥控制字符）。主行不含 agent；有 agent 运行时在主行后加 `\n` 输出第二行 `◐ General×3 · Explore×2 [Haiku 5.5·Med] · Plan [Low] +2`：整行一个 ◐、条目间 ` · `；啰嗦的内置类型用别名（general-purpose → General、claude-code-guide → Guide、web-fetch → Fetch、statusline-setup → Statusline），去掉插件命名空间，首字母大写，24 字符上限；标签只写与主会话不同的部分（模型和深度都相同不显示，仅深度不同只写深度，无模型 / inherit 视为主会话模型）；同名 + 同标签合并 ×N；宽度预算 = COLUMNS − 8（Claude Code 两侧留白 4 + setup 写的 padding 2×2），读不到 COLUMNS 按 100 列，放不下的折叠成 +N，第一条必显示。主行按同一预算收缩（fitMainLine）：按 SHRINK 顺序逐步放弃直到放得下——次要限额的倒计时 → 7d 倒计时 → 5h 倒计时 → 进度条 10 格变 5 格 → 只留百分比 → 分支名中间截断（≥ 12 字符）→ 目录名同理 → (1M) → 未知限额窗口 → 顶级模型周用量 → 分支 → 深度 → 工作区 → extra；然后从后往前把其实不需要的步骤收回（最有价值的先），仍被截断的名字长到剩余空间；模型名、上下文百分比、5h / 7d / spend 百分比永不丢；宽度按显示列算（CJK / emoji 算 2 列）；读不到 COLUMNS 时主行完整输出
   model.ts                  — 模型名美化（claude-opus-4-7[1m] → Opus 4.7 (1M)）
   git.ts                    — 工作区段：目录名 + 分支 + 脏标记（800ms 预算，--no-optional-locks；status 失败 = 未知，不当 clean）
-  claude.ts                 — 顶级模型周用量（OAuth usage API）：tick 只读缓存，网络全在 refresh.ts
-  refresh.ts                — 分离式刷新子进程入口（node refresh.js <kind>，8s 预算，拉取后写缓存）
-  cache.ts                  — 缓存约定：~/.cache/cc-hud/<name>.json、原子写；两种纪律：detached（serveCache：tick 只读 + spawn 刷新子进程，TTL / 冷却 / stale 判定）与 inline（cachedInline：采集器 tick 内拉取，失败退回旧值并记 failTs，30s 内不重试；30 分钟没拿到新值标 stale → 渲染加 ~）
-  http.ts                   — JSON GET：fetchJson（刷新子进程用）配了代理只走 curl（Node fetch 不认代理，先试就会带着 token 直连），curl 失败不回退；无代理时原生 fetch 优先，传输失败或 WAF 403 回退 curl。fetchJsonNative（采集器用）仅原生 fetch，INLINE_TIMEOUT_MS = 1.2s，不起 curl
+  claude.ts                 — 顶级模型周用量（OAuth usage API）：tick 只读缓存，网络全在 refresh.ts；缓存值所属的周窗口已重置（cache.outlived）→ 整段不显示，不拿上一周期的百分比加 ~ 充数
+  refresh.ts                — 分离式刷新子进程入口（node refresh.js <kind>，15s 预算 = Keychain 1.5s + 原生 fetch 6s + curl 6.5s 的最坏情况之上，拉取后写缓存）
+  cache.ts                  — 缓存约定：~/.cache/cc-hud/<name>.json、原子写；两种纪律：detached（serveCache：tick 只读 + spawn 刷新子进程，TTL / 冷却 / stale 判定）与 inline（cachedInline：采集器 tick 内拉取，失败退回旧值并记 failTs，30s 内不重试；30 分钟没拿到新值标 stale → 渲染加 ~）；两者返回值都带 okTs = 实际拉到数据的时间；outlived(resetsAt, okTs)：重置时间已过、且数值是在重置前拉到的（okTs < resetsAt）= 属于上一个窗口，claude.ts / mmx.ts 据此丢弃；拉取时重置时间就已在过去的算服务端当下的说法，保留
+  http.ts                   — JSON GET：fetchJson（刷新子进程用，每种传输 6s 预算——本地代理光 TLS 握手就可能超过 2s，2026-12 实测 2.1–2.4s，原先的 2s 预算下每次刷新都超时）配了代理只走 curl（Node fetch 不认代理，先试就会带着 token 直连），curl 失败不回退；无代理时原生 fetch 优先，传输失败或 WAF 403 回退 curl。fetchJsonNative（采集器用）仅原生 fetch，INLINE_TIMEOUT_MS = 1.2s，不起 curl
   env.ts                    — 布尔环境变量开关（"" / "0" / "false" 视为关）
-  balance.ts / glm.ts / mmx.ts  — DeepSeek / GLM / MiniMax 余额或配额采集：只剩后端判定 + 响应解析，缓存与拉取走 cache.cachedInline + http.fetchJsonNative（未命中时 tick 内拉取，1.2s 预算，失败退回旧值）
+  balance.ts / glm.ts / mmx.ts  — DeepSeek / GLM / MiniMax 余额或配额采集：只剩后端判定 + 响应解析，缓存与拉取走 cache.cachedInline + http.fetchJsonNative（未命中时 tick 内拉取，1.2s 预算，失败退回旧值）；mmx 的 5h / 7d 各自判断 outlived，已重置的那个窗口留空，两个都重置则整体为 null
   types.ts                  — 类型定义
   cli.ts                    — npm bin 入口：无参数走 index.ts（TTY 上打印帮助）；`<action> codex` 分发到 Codex 命令；--help / --version
   codex-rpc.ts              — 临时 `codex app-server --stdio`：版本门槛、JSON-RPC、readUserLayer / writeUserLayer、10s 超时、退出即杀

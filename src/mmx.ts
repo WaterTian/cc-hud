@@ -2,7 +2,7 @@
 // the official backend gets from stdin. Active when ANTHROPIC_BASE_URL
 // contains "minimax" ("minimaxi.com" → CN endpoint, anything else → global)
 // and ANTHROPIC_AUTH_TOKEN is set. Cache: ~/.cache/cc-hud/mmx-quota.json (5 min).
-import { cachedInline, type Served } from './cache.js';
+import { cachedInline, outlived, type Served } from './cache.js';
 import { fetchJsonNative } from './http.js';
 
 export interface MmxQuota {
@@ -43,13 +43,28 @@ function aggregatePlan(remains: unknown): MmxQuota | null {
   return Object.values(quota).every(Number.isFinite) ? quota : null;
 }
 
-export async function getMmxQuota(): Promise<Served<MmxQuota> | null> {
+// A window missing from the result has reset since its figure was fetched
+// (cache.outlived) — its slot stays empty rather than showing the previous
+// window's percentage. The two windows are judged separately: the 5h one
+// resets many times within a week.
+export async function getMmxQuota(): Promise<Served<Partial<MmxQuota>> | null> {
   if (!process.env.ANTHROPIC_BASE_URL?.includes('minimax')) return null;
   const apiKey = process.env.ANTHROPIC_AUTH_TOKEN;
   if (!apiKey) return null;
-  return cachedInline('mmx-quota', async () => {
+  const served = await cachedInline('mmx-quota', async () => {
     const data = (await fetchJsonNative(`${host()}/v1/token_plan/remains`, { Authorization: `Bearer ${apiKey}` })) as
       { model_remains?: unknown } | null;
     return aggregatePlan(data?.model_remains);
   });
+  if (!served) return null;
+
+  const { fiveHourUsedPct, fiveHourResetsAt, sevenDayUsedPct, sevenDayResetsAt } = served.payload;
+  const fiveOver = outlived(fiveHourResetsAt, served.okTs);
+  const sevenOver = outlived(sevenDayResetsAt, served.okTs);
+  if (!fiveOver && !sevenOver) return served;
+  if (fiveOver && sevenOver) return null;
+  return {
+    ...served,
+    payload: fiveOver ? { sevenDayUsedPct, sevenDayResetsAt } : { fiveHourUsedPct, fiveHourResetsAt },
+  };
 }

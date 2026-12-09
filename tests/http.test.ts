@@ -131,6 +131,17 @@ describe('http', () => {
       assert.match(readFileSync(curl.cfgFile, 'utf8'), /header = "Authorization: Bearer tok"/);
     });
 
+    // A local proxy can spend over 2 s on the TLS handshake alone (measured
+    // 2026-12); a 2 s budget made every refresh behind one time out.
+    it('gives curl a budget that outlasts a slow proxy handshake', { skip: process.platform === 'win32' }, async () => {
+      process.env.https_proxy = 'http://127.0.0.1:7890';
+      const curl = fakeCurl();
+      const { fetchJson } = await importHttp();
+      await fetchJson('https://x.test/a', {});
+      const maxTime = Number(/^max-time = (\d+)$/m.exec(readFileSync(curl.cfgFile, 'utf8'))?.[1]);
+      assert.ok(maxTime >= 5, `max-time = ${maxTime}`);
+    });
+
     it('behind a proxy, a curl failure does not fall back to native fetch', async () => {
       process.env.HTTPS_PROXY = 'http://127.0.0.1:7890';
       const { fetchJson } = await importHttp();

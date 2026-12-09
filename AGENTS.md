@@ -22,8 +22,8 @@ The second line exists only while subagents run; otherwise the output is the fir
 | `█▊░░░░░░░░ 18%` | `context_window.used_percentage`, else derived from `current_usage` tokens ÷ `context_window_size` | always; `—%` until Claude Code reports usage (session start, right after `/compact`) |
 | `(1M)` | `[1m]` suffix in `model.id`, or `context_window_size ≥ 1_000_000` | extended-context sessions |
 | `◐ General×3 · Explore×2 [Haiku 5.5·Med]` (second line) | `<transcript dir>/<session>/subagents/agent-*.meta.json` without `finished: true` (Claude Code writes one per Agent call at launch, async); fallback: a transcript-tail `Agent` tool_use with no `tool_result` (older synchronous builds). Model · effort: the agent's own `agent-*.jsonl` — newest `api-request` (`params.model`, `params.output_config.effort`; `querySource` must start with `agent`) or `assistant` line (`requestedModel` / `message.model`, `effort`; `<synthetic>` skipped) in the last 64 KB, else the first in the first 256 KB; else `meta.model` (the Agent-call alias). `meta.pickedEffortModel` is the parent's model — never used | while a subagent runs, on its own line below the main one; one `◐`, entries joined by ` · `; wordy built-in types get an alias (`general-purpose` → `General`, `claude-code-guide` → `Guide`, `web-fetch` → `Fetch`, `statusline-setup` → `Statusline`), a plugin namespace is dropped, first letter capitalized, 24-char cap; the tag lists only what differs from the session model · effort (same → no tag, same model → effort only; no model / `inherit` = session model); same label + tag merge into `×N`; as many entries as fit in `COLUMNS − 8` (100 columns when `COLUMNS` is unset), the rest fold into `+N`, the first entry always shows; an unfinished meta idle for > 15 min is ignored |
-| `5h:1% (4.5h)` / `7d:35% (4.1d)` | `rate_limits.five_hour` / `seven_day` (`used_percentage`, `resets_at`); MiniMax quota on that backend | subscription sessions (absent for API-key sessions) |
-| `Fable:51%` | OAuth usage endpoint, via the detached refresher's cache | official backend with rate limits; `~` prefix = cache older than 30 min |
+| `5h:1% (4.5h)` / `7d:35% (4.1d)` | `rate_limits.five_hour` / `seven_day` (`used_percentage`, `resets_at`); MiniMax quota on that backend | subscription sessions (absent for API-key sessions); a cached MiniMax window that has reset since it was fetched is left out |
+| `Fable:51%` | OAuth usage endpoint, via the detached refresher's cache | official backend with rate limits; `~` prefix = cache older than 30 min; the segment is dropped once the cached figure's reset time has passed without a newer fetch (it belongs to the previous window) |
 | `spend:$12/$50 (3d)` | `rate_limits.spend_limit` | when the org sets a spend cap; bare `%` if dollar figures are absent |
 | `one day:7%` | any other `rate_limits.<key>` with `used_percentage` | whenever Claude Code adds a window cc-hud has no slot for |
 | `cc-hud · main*` | `workspace.current_dir` (fallback `cwd`), `worktree.branch` or `git symbolic-ref`, `git status --porcelain` | always; `*` = uncommitted tracked changes, `?` = status failed/timed out, no branch outside a repo |
@@ -113,7 +113,7 @@ command output and nonzero exit codes on failure.
 | writes | `<cfg>/bin/cc-hud-launcher.cjs`, `statusLine` in `<cfg>/settings.json` | `/cc-hud:setup` only |
 | writes | `$CODEX_HOME/config.toml` — only `tui.status_line` (setup / restore) and `tui.theme` + `tui.status_line_use_colors` (theme / restore-theme), through Codex's config API; `$CODEX_HOME/cc-hud-native.json`, `cc-hud-theme.json`, `themes/cc-hud.tmTheme` | `cc-hud <action> codex` only — never during a statusline tick |
 | spawns | `git symbolic-ref`, `git --no-optional-locks status --porcelain` | every tick with a `current_dir` |
-| spawns | `node dist/refresh.js claude` (detached, 8 s budget) | official backend, gauge cache > 5 min old, at most once per 30 s |
+| spawns | `node dist/refresh.js claude` (detached, 15 s budget; each transport gets 6 s) | official backend, gauge cache > 5 min old, at most once per 30 s |
 | spawns | `curl --config -` (token via stdin, never argv); `security find-generic-password` on macOS | refresher only |
 | spawns | `codex --version`, then one `codex app-server --stdio` (terminated when the command ends) | `cc-hud <action> codex` only |
 | network | `GET https://api.anthropic.com/api/oauth/usage` (Bearer OAuth) | refresher only — **never inside a tick** |
@@ -151,10 +151,10 @@ Boolean switches: `""`, `0`, `false` mean off; anything else means on (`src/env.
 | `src/model.ts` | Model id → display name + `(1M)` variant (`claude-opus-4-7[1m]` → `Opus 4.7`, `1M`) |
 | `src/transcript.ts` | Transcript tail → latest main-chain effort; running subagents from the `subagents/*.meta.json` sidecar (plus synchronous `Agent` calls still awaiting a result), each with the model · effort from its own `agent-*.jsonl` |
 | `src/git.ts` | Folder · branch · dirty marker, 800 ms per git call |
-| `src/claude.ts` | Top-model weekly gauge: tick reads cache; `refreshClaudePlan()` does the OAuth GET (refresher) |
-| `src/refresh.ts` | Detached refresher entry: `node refresh.js claude`, 8 s budget |
-| `src/cache.ts` | `~/.cache/cc-hud/<name>.json`; `serveCache` (detached discipline) and `cachedInline` (inline discipline: 30 s retry cooldown after a failure, `stale` flag after 30 min); atomic writes |
-| `src/http.ts` | `fetchJson` (refresher: proxy → curl only, else fetch then curl on transport failure / 403) and `fetchJsonNative` (collectors, 1.2 s) |
+| `src/claude.ts` | Top-model weekly gauge: tick reads cache; `refreshClaudePlan()` does the OAuth GET (refresher); a figure from a window that has since reset (`cache.outlived`) is not shown |
+| `src/refresh.ts` | Detached refresher entry: `node refresh.js claude`, 15 s budget (above Keychain 1.5 s + fetch 6 s + curl 6.5 s) |
+| `src/cache.ts` | `~/.cache/cc-hud/<name>.json`; `serveCache` (detached discipline) and `cachedInline` (inline discipline: 30 s retry cooldown after a failure, `stale` flag after 30 min); both return `okTs`, the time the payload was actually fetched; `outlived(resetsAt, okTs)` — reset passed and the figure predates it — is how `claude.ts` and `mmx.ts` drop a previous window's figure; atomic writes |
+| `src/http.ts` | `fetchJson` (refresher, 6 s per transport — a local proxy can take over 2 s for the TLS handshake alone: proxy → curl only, else fetch then curl on transport failure / 403) and `fetchJsonNative` (collectors, 1.2 s) |
 | `src/balance.ts` / `glm.ts` / `mmx.ts` | DeepSeek / GLM / MiniMax: backend detection + response parsing on top of `cachedInline` |
 | `src/env.ts` | `envFlag()` boolean switch parsing |
 | `src/cli.ts` | npm `cc-hud` bin: no args → Claude renderer (help on a TTY); `<action> codex` → Codex commands; `--help` / `--version` |
@@ -250,7 +250,7 @@ or model requests); it needs a local Codex ≥ 0.166.0.
 
 1. **One stdout write per tick** — go through `emit()` in `src/index.ts`; never `console.log` elsewhere. The hard timeout and the catch-all both emit the stdin-only line, never nothing.
 2. **No network inside a tick on the official backend** — `src/claude.ts` reads the cache; fetching belongs in `refreshClaudePlan()`. Inline collectors keep `INLINE_TIMEOUT_MS` (1.2 s) so the 2 s hard exit is never reached.
-3. **Unknown is not zero** — missing usage renders `—%`, a failed `git status` renders `?`, a stale gauge / balance / quota gets `~`, a finished agent is gone and a dead one times out. Never collapse a failure into a reassuring value.
+3. **Unknown is not zero** — missing usage renders `—%`, a failed `git status` renders `?`, a stale gauge / balance / quota gets `~`, a gauge or quota figure from a window that has since reset is dropped (not shown with `~`), a finished agent is gone and a dead one times out. Never collapse a failure into a reassuring value.
 4. **Every IO in try/catch**, degrading to a shorter line. The process must exit 0 with a line even when everything fails.
 5. **Free text is untrusted** — anything from stdin, the transcript, git or an API passes through `clean()` in `src/render.ts`.
 6. **Zero dependencies, Node ≥ 18 at runtime** — Node built-ins only; no Node 22-only APIs in `src/`.

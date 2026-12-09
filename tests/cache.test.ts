@@ -79,12 +79,31 @@ describe('cache', () => {
       assert.ok(entry.refreshTs > 0);
     });
 
+    it('reports an unknown fetch time as null, not as the attempt time', async () => {
+      const { writeCache, serveCache } = await importCache();
+      writeCache('no-ok', { payload: { v: 3 }, ts: Date.now() });
+      assert.deepEqual(serveCache('no-ok', 'claude'), { payload: { v: 3 }, stale: true, okTs: null });
+    });
+
     it('serves a fresh entry without rewriting it', async () => {
       const { writeCache, serveCache } = await importCache();
       const now = Date.now();
       writeCache('fresh', { payload: { v: 2 }, ts: now, okTs: now });
-      assert.deepEqual(serveCache('fresh', 'claude'), { payload: { v: 2 }, stale: false });
+      assert.deepEqual(serveCache('fresh', 'claude'), { payload: { v: 2 }, stale: false, okTs: now });
       assert.ok(existsSync(join(cacheDir(), 'fresh.json')));
+    });
+  });
+
+  describe('outlived', () => {
+    it('is true only for a figure fetched before a reset that has since passed', async () => {
+      const { outlived } = await importCache();
+      const now = 1_000_000;
+      assert.equal(outlived(now - 10, now - 100, now), true);   // fetched, then the window reset
+      assert.equal(outlived(now - 10, null, now), true);        // fetch time unknown
+      assert.equal(outlived(now + 10, now - 100, now), false);  // window still running
+      assert.equal(outlived(now - 100, now - 10, now), false);  // server reported a past reset
+      assert.equal(outlived(now - 10, now - 10, now), false);   // … or one equal to the fetch time
+      assert.equal(outlived(null, now - 100, now), false);      // no reset time to judge by
     });
   });
 
@@ -94,16 +113,17 @@ describe('cache', () => {
       const now = Date.now();
       writeCache('bal', { payload: 'v1', ts: now, okTs: now });
       let calls = 0;
-      assert.deepEqual(await cachedInline('bal', async () => { calls++; return 'v2'; }), { payload: 'v1', stale: false });
+      assert.deepEqual(await cachedInline('bal', async () => { calls++; return 'v2'; }), { payload: 'v1', stale: false, okTs: now });
       assert.equal(calls, 0);
     });
 
     it('writes a fetched value with okTs and serves it fresh', async () => {
       const { cachedInline, readCache } = await importCache();
-      assert.deepEqual(await cachedInline('new', async () => 'v'), { payload: 'v', stale: false });
+      const served = await cachedInline('new', async () => 'v');
       const e = readCache<string>('new')!;
       assert.equal(e.payload, 'v');
       assert.equal(e.okTs, e.ts);
+      assert.deepEqual(served, { payload: 'v', stale: false, okTs: e.okTs });
     });
 
     it('a failed fetch is not retried within the cooldown', async () => {
@@ -120,17 +140,18 @@ describe('cache', () => {
       const { writeCache, cachedInline, STALE_MS, TTL } = await importCache();
       const old = Date.now() - STALE_MS - 60_000;
       writeCache('aged', { payload: 'v', ts: old, okTs: old });
-      assert.deepEqual(await cachedInline('aged', async () => null), { payload: 'v', stale: true });
+      assert.deepEqual(await cachedInline('aged', async () => null), { payload: 'v', stale: true, okTs: old });
       // Recent failure, but the last good value is younger than STALE_MS → not stale
       const recent = Date.now() - TTL - 1000;
       writeCache('recent', { payload: 'w', ts: recent, okTs: recent });
-      assert.deepEqual(await cachedInline('recent', async () => null), { payload: 'w', stale: false });
+      assert.deepEqual(await cachedInline('recent', async () => null), { payload: 'w', stale: false, okTs: recent });
     });
 
     it('treats an entry written before okTs existed as good at its ts', async () => {
       const { writeCache, cachedInline } = await importCache();
-      writeCache('legacy', { payload: 'v', ts: Date.now() });
-      assert.deepEqual(await cachedInline('legacy', async () => null), { payload: 'v', stale: false });
+      const ts = Date.now();
+      writeCache('legacy', { payload: 'v', ts });
+      assert.deepEqual(await cachedInline('legacy', async () => null), { payload: 'v', stale: false, okTs: ts });
     });
   });
 });

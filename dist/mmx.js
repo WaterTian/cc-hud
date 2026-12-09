@@ -2,7 +2,7 @@
 // the official backend gets from stdin. Active when ANTHROPIC_BASE_URL
 // contains "minimax" ("minimaxi.com" → CN endpoint, anything else → global)
 // and ANTHROPIC_AUTH_TOKEN is set. Cache: ~/.cache/cc-hud/mmx-quota.json (5 min).
-import { cachedInline } from './cache.js';
+import { cachedInline, outlived } from './cache.js';
 import { fetchJsonNative } from './http.js';
 const host = () => process.env.ANTHROPIC_BASE_URL?.includes('minimaxi.com') ? 'https://api.minimaxi.com' : 'https://api.minimax.io';
 // Pick the active entry (status 1) and compute used% as 100 - remaining%.
@@ -21,14 +21,31 @@ function aggregatePlan(remains) {
     // A missing / non-numeric field would otherwise leak NaN into the bar
     return Object.values(quota).every(Number.isFinite) ? quota : null;
 }
+// A window missing from the result has reset since its figure was fetched
+// (cache.outlived) — its slot stays empty rather than showing the previous
+// window's percentage. The two windows are judged separately: the 5h one
+// resets many times within a week.
 export async function getMmxQuota() {
     if (!process.env.ANTHROPIC_BASE_URL?.includes('minimax'))
         return null;
     const apiKey = process.env.ANTHROPIC_AUTH_TOKEN;
     if (!apiKey)
         return null;
-    return cachedInline('mmx-quota', async () => {
+    const served = await cachedInline('mmx-quota', async () => {
         const data = (await fetchJsonNative(`${host()}/v1/token_plan/remains`, { Authorization: `Bearer ${apiKey}` }));
         return aggregatePlan(data?.model_remains);
     });
+    if (!served)
+        return null;
+    const { fiveHourUsedPct, fiveHourResetsAt, sevenDayUsedPct, sevenDayResetsAt } = served.payload;
+    const fiveOver = outlived(fiveHourResetsAt, served.okTs);
+    const sevenOver = outlived(sevenDayResetsAt, served.okTs);
+    if (!fiveOver && !sevenOver)
+        return served;
+    if (fiveOver && sevenOver)
+        return null;
+    return {
+        ...served,
+        payload: fiveOver ? { sevenDayUsedPct, sevenDayResetsAt } : { fiveHourUsedPct, fiveHourResetsAt },
+    };
 }

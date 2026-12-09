@@ -5,7 +5,9 @@
 import { refreshClaudePlan } from './claude.js';
 import type { RefreshKind } from './cache.js';
 
-setTimeout(() => process.exit(0), 8000).unref();
+// Above the worst case — Keychain 1.5 s + native fetch 6 s + curl 6.5 s — so a
+// slow failure is still recorded in the cache instead of being cut off here.
+setTimeout(() => process.exit(0), 15_000).unref();
 
 const jobs: Record<RefreshKind, () => Promise<void>> = {
   claude: refreshClaudePlan,

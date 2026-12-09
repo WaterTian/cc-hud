@@ -178,6 +178,46 @@ describe('claude plan', () => {
       assert.equal((await getClaudePlan(true))!.stale, true);
     });
 
+    // The failure this guards against (seen live 2026-12): refreshes kept
+    // timing out for days, the weekly window reset, and the bar went on
+    // showing the previous week's percentage with only a ~ in front.
+    it('drops a gauge whose window has reset since it was fetched', async () => {
+      const now = Date.now();
+      seedCache({ topModel: { name: 'Fable', percent: 57, resetsAt: now - 3_600_000 } }, now - 60_000, now - 2 * 86_400_000);
+      const { getClaudePlan } = await importClaude();
+      assert.equal(await getClaudePlan(true), null);
+    });
+
+    it('drops it within the 5-minute TTL too — fetched just before the reset', async () => {
+      const now = Date.now();
+      seedCache({ topModel: { name: 'Fable', percent: 99, resetsAt: now - 30_000 } }, now - 120_000);
+      const { getClaudePlan } = await importClaude();
+      assert.equal(await getClaudePlan(true), null);
+    });
+
+    it('drops a reset-passed gauge whose fetch time is unknown', async () => {
+      const now = Date.now();
+      seedCache({ topModel: { name: 'Fable', percent: 57, resetsAt: now - 3_600_000 } }, now, null);
+      const { getClaudePlan } = await importClaude();
+      assert.equal(await getClaudePlan(true), null);
+    });
+
+    it('keeps a stale gauge while its window is still running', async () => {
+      const now = Date.now();
+      const payload = { topModel: { name: 'Fable', percent: 57, resetsAt: now + 86_400_000 } };
+      seedCache(payload, now - 60_000, now - 3_600_000);
+      const { getClaudePlan } = await importClaude();
+      assert.deepEqual(await getClaudePlan(true), { ...payload, stale: true });
+    });
+
+    it('keeps a gauge the server reported with a reset time already past', async () => {
+      const now = Date.now();
+      const payload = { topModel: { name: 'Fable', percent: 12, resetsAt: now - 3_600_000 } };
+      seedCache(payload, now - 60_000);
+      const { getClaudePlan } = await importClaude();
+      assert.deepEqual(await getClaudePlan(true), { ...payload, stale: false });
+    });
+
     it('returns null when the cached gauge is empty', async () => {
       seedCache({ topModel: null });
       const { getClaudePlan } = await importClaude();

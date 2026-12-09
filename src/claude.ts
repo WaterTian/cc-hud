@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fetchJson } from './http.js';
-import { serveCache, storeRefresh } from './cache.js';
+import { outlived, serveCache, storeRefresh } from './cache.js';
 import type { TopModelUsage } from './types.js';
 
 const CACHE_NAME = 'claude-plan';
@@ -116,6 +116,8 @@ export async function refreshClaudePlan(): Promise<void> {
 export async function getClaudePlan(hasRateLimits: boolean): Promise<ClaudePlan | null> {
   if (!isAnthropic() || !hasRateLimits) return null;
   const served = serveCache<PlanPayload>(CACHE_NAME, 'claude');
-  if (!served?.payload.topModel) return null;
-  return { topModel: served.payload.topModel, stale: served.stale };
+  const top = served?.payload.topModel;
+  // A gauge from a weekly window that has since reset is not shown at all
+  if (!served || !top || outlived(top.resetsAt, served.okTs)) return null;
+  return { topModel: top, stale: served.stale };
 }

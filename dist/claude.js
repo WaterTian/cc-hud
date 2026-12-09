@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fetchJson } from './http.js';
-import { serveCache, storeRefresh } from './cache.js';
+import { outlived, serveCache, storeRefresh } from './cache.js';
 const CACHE_NAME = 'claude-plan';
 // Same endpoint the /usage panel reads; its `limits[]` array carries the
 // top-tier-model weekly gauge that the statusline stdin JSON does not expose.
@@ -94,7 +94,9 @@ export async function getClaudePlan(hasRateLimits) {
     if (!isAnthropic() || !hasRateLimits)
         return null;
     const served = serveCache(CACHE_NAME, 'claude');
-    if (!served?.payload.topModel)
+    const top = served?.payload.topModel;
+    // A gauge from a weekly window that has since reset is not shown at all
+    if (!served || !top || outlived(top.resetsAt, served.okTs))
         return null;
-    return { topModel: served.payload.topModel, stale: served.stale };
+    return { topModel: top, stale: served.stale };
 }
