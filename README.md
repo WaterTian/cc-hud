@@ -188,7 +188,8 @@ cc-hud restore agy          # put your previous statusLine back
 
 - Only `statusLine` is modified (with no `padding`, because `agy` treats `padding` as blank lines above the status bar); all other keys in `settings.json` are preserved.
 - The previous value is saved in `~/.gemini/antigravity-cli/cc-hud-agy.json` (mode 600). Both `setup` and `restore` refuse to overwrite a later manual edit.
-- Or wire it directly with `/statusline node "/abs/path/to/dist/index.js"` inside `agy`.
+- Or wire it directly with `/statusline node "/abs/path/to/dist/index.js"` inside `agy`. After running `setup agy`, an already-open `agy` session can pick it up immediately with `/statusline on` (or restart `agy`); `/statusline off` disables it and `/statusline delete` removes it.
+- Quota windows follow your Antigravity plan: cc-hud renders every active `quota` bucket `agy` sends with `remaining_fraction` (and never drops `5h` / `7d` for width). For example, Free / Google AI Plus plans only have a weekly bucket (so only `7d` appears), while paid Pro / Ultra and Team plans include both `5h` and `7d`; check `/usage` inside `agy` to confirm.
 
 <br/>
 

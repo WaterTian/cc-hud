@@ -37,7 +37,7 @@ src/
   balance.ts / glm.ts / mmx.ts  — DeepSeek / GLM / MiniMax 余额或配额采集：只剩后端判定 + 响应解析，缓存与拉取走 cache.cachedInline + http.fetchJsonNative（未命中时 tick 内拉取，1.2s 预算，失败退回旧值）；mmx 的 5h / 7d 各自判断 outlived，已重置的那个窗口留空，两个都重置则整体为 null
   types.ts                  — 类型定义
   cli.ts                    — npm bin 入口：无参数走 index.ts（TTY 上打印帮助）；`<action> agy` / `<action> codex` 分发到对应配置命令；--help / --version
-  agy.ts                    — Antigravity CLI (`agy`) statusLine setup / check / restore（只改 `~/.gemini/antigravity-cli/settings.json` 的 `statusLine`，不写 `padding`，单字段备份 `cc-hud-agy.json` 0600，拒绝覆盖用户事后手动修改）
+  agy.ts                    — Antigravity CLI (`agy`) statusLine setup / check / restore（只改 `~/.gemini/antigravity-cli/settings.json` 的 `statusLine`，不写 `padding`，单字段备份 `cc-hud-agy.json` 0600，拒绝覆盖用户事后手动修改；已打开的 `agy` 会话可跑 `/statusline on` 或重开生效；`agy` 只按订阅返回 `quota` 桶，如 Free / AI Plus 仅 weekly → 只显示 `7d`，Pro / Ultra / Team 含 `5h` + `7d`，可用 `/usage` 核对；Windows `agy 1.6.2` 实测读 `~/.gemini/antigravity-cli/settings.json` 并经 `cmd /c` 执行）
   codex-rpc.ts              — 临时 `codex app-server --stdio`：版本门槛、JSON-RPC、readUserLayer / writeUserLayer、10s 超时、退出即杀
   codex.ts                  — Codex footer setup / check / restore（只改 tui.status_line，单字段备份 cc-hud-native.json）
   codex-theme.ts            — 可选主题：tui.theme + status_line_use_colors，主题文件按 sha256 跟踪刷新，独立备份 / 恢复
