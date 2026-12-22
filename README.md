@@ -174,6 +174,24 @@ Add to `~/.claude/settings.json`:
 
 <br/>
 
+## Antigravity CLI (`agy`)
+
+cc-hud reads Antigravity CLI's `statusLine` JSON directly — `model.effort`, `quota` buckets (`remaining_fraction` converted to used percentage, e.g. `gemini-5h` → `5h`, `gemini-weekly` → `7d`, disabled or amount-only buckets skipped), running `subagents`, and `terminal_width` (reserving 4 side columns instead of Claude Code's 8). It skips Claude transcript scanning and `ANTHROPIC_*` collectors when `product` is `antigravity`.
+
+Via npm (`npm i -g cc-hud`) or a checkout (`node dist/cli.js …`):
+
+```bash
+cc-hud setup agy            # set statusLine in ~/.gemini/antigravity-cli/settings.json
+cc-hud check agy            # exit 0 when active
+cc-hud restore agy          # put your previous statusLine back
+```
+
+- Only `statusLine` is modified (with no `padding`, because `agy` treats `padding` as blank lines above the status bar); all other keys in `settings.json` are preserved.
+- The previous value is saved in `~/.gemini/antigravity-cli/cc-hud-agy.json` (mode 600). Both `setup` and `restore` refuse to overwrite a later manual edit.
+- Or wire it directly with `/statusline node "/abs/path/to/dist/index.js"` inside `agy`.
+
+<br/>
+
 ## Codex CLI — native footer
 
 cc-hud can also configure **Codex CLI's own footer** once, so it shows the same
@@ -378,7 +396,7 @@ Project layout:
 | Path | Purpose |
 | --- | --- |
 | `src/` | TypeScript source — entry, render, model normalize, transcript (agents + effort fallback), git workspace, shared cache (detached + inline disciplines) + HTTP (native, curl / proxy), Claude gauge / DeepSeek / MiniMax / GLM collectors, detached refresher |
-| `src/cli.ts`, `src/codex*.ts`, `assets/cc-hud.tmTheme` | npm `cc-hud` bin (the Claude renderer with no args) and the one-time Codex footer / theme configuration |
+| `src/cli.ts`, `src/agy.ts`, `src/codex*.ts`, `assets/cc-hud.tmTheme` | npm `cc-hud` bin (the renderer with no args), Antigravity CLI `statusLine` setup/check/restore, and the one-time Codex footer / theme configuration |
 | `plugin.json`, `skills/codex-setup/` | Portable Codex plugin and setup skill; shares the existing marketplace repo |
 | `scripts/launcher.cjs` | Stable-path launcher (`/cc-hud:setup` copies it to `~/.claude/bin/`) |
 | `commands/setup.md` | `/cc-hud:setup` slash command |

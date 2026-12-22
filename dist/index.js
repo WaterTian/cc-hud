@@ -21,13 +21,27 @@ const FALLBACK = {
     quotaStale: false, spendLimit: null, extraLimits: [], thinkingDepth: null, topModel: null, topModelStale: false,
     workspace: null, extra: null,
 };
+const num = (v) => typeof v === 'number' && Number.isFinite(v) ? v : null;
+// Terminal width: Claude Code sets COLUMNS; Antigravity CLI sends terminal_width
+// in stdin JSON. Absent / junk → unknown.
+function terminalColumns(data) {
+    const n = Number.parseInt(process.env.COLUMNS ?? '', 10);
+    if (Number.isFinite(n) && n > 0)
+        return n;
+    const w = num(data?.terminal_width);
+    return w != null && w > 0 ? Math.floor(w) : null;
+}
+// Antigravity CLI reports live terminal_width without Claude Code's padding: 2
+const AGY_RESERVED_COLUMNS = 4;
 // What the line would be from stdin alone — replaced as soon as stdin is
 // parsed, so the hard timeout still prints the model / context / limits when
 // a collector hangs.
 let partial = FALLBACK;
+let lastColumns = terminalColumns();
+let lastReserved;
 // Hard timeout — never block Claude Code, never leave the bar blank
 const TIMEOUT_MS = 2000;
-setTimeout(() => { emit(render(partial, terminalColumns())); process.exit(0); }, TIMEOUT_MS).unref();
+setTimeout(() => { emit(render(partial, lastColumns, lastReserved)); process.exit(0); }, TIMEOUT_MS).unref();
 // Exactly one stdout write per tick — every extra row shows up in the status
 // bar, so the only second line ever written is render()'s agent line.
 // Written synchronously: a pipe is async on macOS / Windows and the timeout
@@ -44,12 +58,8 @@ function emit(text) {
         console.log(text);
     }
 }
-// Terminal width: Claude Code sets COLUMNS for the statusline command. The
-// process has no TTY of its own to ask; absent / junk → unknown.
-function terminalColumns() {
-    const n = Number.parseInt(process.env.COLUMNS ?? '', 10);
-    return Number.isFinite(n) && n > 0 ? n : null;
-}
+const isAntigravity = (data) => typeof data.product === 'string' && data.product.startsWith('antigravity');
+const folderName = (dir) => dir.split(/[\\/]/).filter(Boolean).pop() || dir;
 function readExtraFile() {
     const file = process.env.CC_HUD_EXTRA_FILE;
     if (!file)
@@ -63,7 +73,6 @@ function readExtraFile() {
         return null;
     }
 }
-const num = (v) => typeof v === 'number' && Number.isFinite(v) ? v : null;
 // resets_at: stdin gives epoch seconds, MiniMax gives ms — normalize to ms
 const toMs = (ts) => {
     const n = num(ts);
@@ -94,6 +103,58 @@ function splitLimits(rl) {
     }
     return { spend, extras };
 }
+// Antigravity CLI reports quota buckets as remaining_fraction (0..1) rather
+// than used_percentage. Disabled buckets and buckets without a fraction are
+// skipped instead of fabricating a percentage.
+function parseAgyQuota(quota) {
+    const out = {
+        fiveHourPercent: null, sevenDayPercent: null,
+        fiveHourResetsAt: null, sevenDayResetsAt: null,
+        spend: null, extras: [],
+    };
+    if (!quota || typeof quota !== 'object')
+        return out;
+    const now = Date.now();
+    for (const [key, bucket] of Object.entries(quota)) {
+        if (!bucket || typeof bucket !== 'object' || bucket.disabled === true)
+            continue;
+        const frac = num(bucket.remaining_fraction);
+        if (frac == null)
+            continue;
+        const used = (1 - Math.max(0, Math.min(1, frac))) * 100;
+        const parsedReset = typeof bucket.reset_time === 'string' ? Date.parse(bucket.reset_time) : NaN;
+        const resetSec = num(bucket.reset_in_seconds);
+        const resetsAt = Number.isFinite(parsedReset)
+            ? parsedReset
+            : resetSec != null && resetSec > 0 ? now + resetSec * 1000 : null;
+        if ((key === 'gemini-5h' || key === '5h' || key === 'five_hour') && out.fiveHourPercent == null) {
+            out.fiveHourPercent = used;
+            out.fiveHourResetsAt = resetsAt;
+        }
+        else if ((key === 'gemini-weekly' || key === 'weekly' || key === 'seven_day') && out.sevenDayPercent == null) {
+            out.sevenDayPercent = used;
+            out.sevenDayResetsAt = resetsAt;
+        }
+        else {
+            out.extras.push({ label: key.replace(/[-_]+/g, ' '), percent: used, resetsAt });
+        }
+    }
+    return out;
+}
+function parseAgySubagents(subagents) {
+    if (!Array.isArray(subagents))
+        return [];
+    const running = [];
+    for (let i = 0; i < subagents.length; i++) {
+        const s = subagents[i];
+        if (!s || typeof s !== 'object' || s.status !== 'running')
+            continue;
+        const name = typeof s.name === 'string' ? s.name.trim() : '';
+        const role = typeof s.role === 'string' ? s.role.trim() : '';
+        running.push({ id: `${name || role || 'agent'}-${i}`, type: role || name || 'Agent', status: 'running' });
+    }
+    return running;
+}
 // current_usage is null before the first API call, and again after /compact
 // until the next API call repopulates it. In those windows show "—" instead
 // of collapsing to 0%, which would look like the context just emptied.
@@ -116,52 +177,85 @@ function contextPercent(cw) {
 }
 // Everything the line can show from stdin alone — no IO.
 function fromStdin(data) {
+    const agy = isAntigravity(data);
     const size = num(data.context_window?.context_window_size);
+    const hasModel = !!(data.model?.display_name || data.model?.id);
     const modelName = shortModelName(data.model?.display_name, data.model?.id);
-    const { spend, extras } = splitLimits(data.rate_limits);
+    const limits = data.rate_limits && typeof data.rate_limits === 'object'
+        ? {
+            fiveHourPercent: num(data.rate_limits.five_hour?.used_percentage),
+            sevenDayPercent: num(data.rate_limits.seven_day?.used_percentage),
+            fiveHourResetsAt: toMs(data.rate_limits.five_hour?.resets_at),
+            sevenDayResetsAt: toMs(data.rate_limits.seven_day?.resets_at),
+            ...splitLimits(data.rate_limits),
+        }
+        : parseAgyQuota(data.quota);
+    const effort = (typeof data.effort?.level === 'string' && data.effort.level) ||
+        (typeof data.model?.effort === 'string' && data.model.effort) ||
+        null;
     return {
         ...FALLBACK,
-        model: modelName.name,
+        model: hasModel ? modelName.name : (agy ? 'Antigravity' : modelName.name),
         // `[1m]` id suffix is the explicit signal; context_window_size covers ids
         // that don't carry it (Fable 5.1 on a 1M window reports 1000000 here).
         modelVariant: modelName.variant ?? (size != null && size >= 1_000_000 ? `${Math.round(size / 1_000_000)}M` : null),
         contextPercent: contextPercent(data.context_window),
-        fiveHourPercent: num(data.rate_limits?.five_hour?.used_percentage),
-        sevenDayPercent: num(data.rate_limits?.seven_day?.used_percentage),
-        fiveHourResetsAt: toMs(data.rate_limits?.five_hour?.resets_at),
-        sevenDayResetsAt: toMs(data.rate_limits?.seven_day?.resets_at),
-        spendLimit: spend,
-        extraLimits: extras,
-        // stdin `effort.level` is authoritative; the transcript fallback below
-        // covers older Claude Code builds that don't send it.
-        thinkingDepth: (typeof data.effort?.level === 'string' && data.effort.level) || null,
+        agents: parseAgySubagents(data.subagents),
+        fiveHourPercent: limits.fiveHourPercent,
+        sevenDayPercent: limits.sevenDayPercent,
+        fiveHourResetsAt: limits.fiveHourResetsAt,
+        sevenDayResetsAt: limits.sevenDayResetsAt,
+        spendLimit: limits.spend,
+        extraLimits: limits.extras,
+        // stdin `effort.level` (Claude) / `model.effort` (agy) is authoritative;
+        // the transcript fallback below covers older Claude Code builds.
+        thinkingDepth: effort,
     };
 }
 async function main() {
     const data = await readStdin();
+    const agy = isAntigravity(data);
     const base = fromStdin(data);
     partial = base;
-    // Top-model weekly gauge — no-op for third-party backends. The subscription
-    // signal is a rate_limits object with at least one real window: an empty {}
-    // must not write the cache placeholder or spawn the refresher.
+    lastColumns = terminalColumns(data);
+    lastReserved = agy ? AGY_RESERVED_COLUMNS : undefined;
+    // Top-model weekly gauge — no-op for third-party backends and agy. The
+    // subscription signal is a rate_limits object with at least one real window:
+    // an empty {} must not write the cache placeholder or spawn the refresher.
     const rl = data.rate_limits;
-    const hasRateLimits = !!rl && typeof rl === 'object' && !!(rl.five_hour || rl.seven_day || rl.spend_limit);
+    const hasRateLimits = !agy && !!rl && typeof rl === 'object' && !!(rl.five_hour || rl.seven_day || rl.spend_limit);
+    const dir = data.workspace?.current_dir ?? data.cwd;
+    const knownBranch = data.worktree?.branch ??
+        (typeof data.vcs?.branch === 'string' && data.vcs.branch ? data.vcs.branch : null);
+    const workspaceTask = agy && (!data.vcs || (data.vcs.type && data.vcs.type !== 'git'))
+        ? Promise.resolve(dir ? {
+            name: folderName(dir),
+            branch: knownBranch,
+            dirty: typeof data.vcs?.dirty === 'boolean' ? data.vcs.dirty : (knownBranch ? null : false),
+        } : null)
+        : getWorkspace(dir, knownBranch);
     // All collectors are independent — run them concurrently. The third-party
     // ones still fetch inline on a cache miss (each ≤ 1.2 s, concurrent — well
     // inside the 2 s hard exit, so a hung endpoint only drops its segment).
+    // On Antigravity CLI, skip Claude transcript scanning and Anthropic/3P
+    // collectors so unrelated ANTHROPIC_* env vars never leak into agy's bar.
     const [{ agents, effort: transcriptEffort }, plan, workspace, extra, mmQuota,] = await Promise.all([
-        parseTranscript(data.transcript_path),
+        agy || Array.isArray(data.subagents)
+            ? Promise.resolve({ agents: base.agents, effort: null })
+            : parseTranscript(data.transcript_path),
         getClaudePlan(hasRateLimits),
-        getWorkspace(data.workspace?.current_dir ?? data.cwd, data.worktree?.branch),
+        workspaceTask,
         // Extra segment: explicit CC_HUD_EXTRA_FILE > DeepSeek balance > GLM balance
         (async () => {
             const file = readExtraFile();
             if (file)
                 return { payload: file, stale: false };
+            if (agy)
+                return null;
             return (await getExtra()) ?? (await getGlmBalance());
         })(),
-        // MiniMax Token Plan quota — no-op for Claude/DeepSeek (returns null)
-        getMmxQuota(),
+        // MiniMax Token Plan quota — no-op for Claude/DeepSeek/agy (returns null)
+        agy ? Promise.resolve(null) : getMmxQuota(),
     ]);
     const q = mmQuota?.payload;
     emit(render({
@@ -178,11 +272,11 @@ async function main() {
         workspace,
         // A stale (unrefreshable) balance is marked like the stale gauge
         extra: extra ? `${extra.stale ? '~' : ''}${extra.payload}` : null,
-    }, terminalColumns()));
+    }, lastColumns, lastReserved));
 }
 main().catch(() => {
     try {
-        emit(render(partial, terminalColumns()));
+        emit(render(partial, lastColumns, lastReserved));
     }
     catch { /* nothing left to do */ }
 });

@@ -1,6 +1,6 @@
 # cc-hud — agent reference
 
-Compact status bar for Claude Code (one line, plus an agent line only while subagents run), plus a one-command native footer
+Compact status bar for Claude Code and Antigravity CLI (`agy`) (one line, plus an agent line only while subagents run), plus a one-command native footer
 preset for Codex CLI. This file is the machine-oriented reference: exact commands
 with expected output, the runtime contract, every file, process and endpoint the
 tool touches, and the invariants to keep when changing it. The human tour is
@@ -107,11 +107,13 @@ command output and nonzero exit codes on failure.
 | --- | --- | --- |
 | reads | `<transcript_path>` — last 64 KB only; `<transcript_path minus .jsonl>/subagents/*.meta.json` (a few hundred bytes each) plus, for unfinished ones, a `stat` and the last 64 KB of the matching `.jsonl` (first 256 KB only when the tail holds no model record) | every tick |
 | reads | `<cfg>/plugins/installed_plugins.json` | every tick (launcher) |
+| reads | `~/.gemini/antigravity-cli/settings.json` | `cc-hud setup\|check\|restore agy` only |
 | reads | `<cfg>/.credentials.json`, or macOS Keychain item `Claude Code-credentials` | refresher only; token used for one GET, never stored or refreshed |
 | reads | `~/.config/cc-hud/config.json` `{ "proxy": "http://…" }` | refresher, when no proxy env var is set |
 | reads | `$CC_HUD_EXTRA_FILE` first line | every tick, when set |
 | writes | `~/.cache/cc-hud/claude-plan.json`, `ds-balance.json`, `glm-balance.json`, `mmx-quota.json` (`{ payload, ts, okTs, failTs?, … }`, atomic tmp + rename) | on refresh / cache miss / failed inline fetch (records `failTs`) |
 | writes | `<cfg>/bin/cc-hud-launcher.cjs`, `statusLine` in `<cfg>/settings.json` | `/cc-hud:setup` only |
+| writes | `~/.gemini/antigravity-cli/settings.json` (`statusLine` only), `cc-hud-agy.json` (backup, mode 600) | `cc-hud setup\|restore agy` only — never during a statusline tick |
 | writes | `$CODEX_HOME/config.toml` — only `tui.status_line` (setup / restore) and `tui.theme` + `tui.status_line_use_colors` (theme / restore-theme), through Codex's config API; `$CODEX_HOME/cc-hud-native.json`, `cc-hud-theme.json`, `themes/cc-hud.tmTheme` | `cc-hud <action> codex` only — never during a statusline tick |
 | spawns | `git symbolic-ref`, `git --no-optional-locks status --porcelain` | every tick with a `current_dir` |
 | spawns | `node dist/refresh.js claude` (detached, 15 s budget; each transport gets 6 s) | official backend, gauge cache > 5 min old, at most once per 30 s |
@@ -149,7 +151,7 @@ Boolean switches: `""`, `0`, `false` mean off; anything else means on (`src/env.
 | `src/index.ts` | Entry: stdin → collectors in parallel → `render()` → single stdout write; fallback line on any error |
 | `src/stdin.ts` | stdin JSON → `StdinData` (`{}` unless a plain object) |
 | `src/types.ts` | `StdinData` (fields read), `RenderData` (what the renderer needs) |
-| `src/render.ts` | Pure renderer: `RenderData` → one coloured line; strips control chars from free text |
+| `src/render.ts` | Pure renderer: `RenderData` → one coloured line; strips control chars from free text; accepts optional `reserved` side columns (8 for Claude Code, 4 for `agy`) |
 | `src/model.ts` | Model id → display name + `(1M)` variant (`claude-opus-4-7[1m]` → `Opus 4.7`, `1M`) |
 | `src/transcript.ts` | Transcript tail → latest main-chain effort; running subagents from the `subagents/*.meta.json` sidecar (plus synchronous `Agent` calls still awaiting a result), each with the model · effort from its own `agent-*.jsonl` |
 | `src/git.ts` | Folder · branch · dirty marker; two concurrent git calls, 1500 ms each by default (`gitTimeoutMs()` reads `CC_HUD_GIT_TIMEOUT_MS` per call) |
@@ -159,7 +161,8 @@ Boolean switches: `""`, `0`, `false` mean off; anything else means on (`src/env.
 | `src/http.ts` | `fetchJson` (refresher, 6 s per transport — a local proxy can take over 2 s for the TLS handshake alone: proxy → curl only, else fetch then curl on transport failure / 403) and `fetchJsonNative` (collectors, 1.2 s) |
 | `src/balance.ts` / `glm.ts` / `mmx.ts` | DeepSeek / GLM / MiniMax: backend detection + response parsing on top of `cachedInline` |
 | `src/env.ts` | `envFlag()` boolean switch parsing |
-| `src/cli.ts` | npm `cc-hud` bin: no args → Claude renderer (help on a TTY); `<action> codex` → Codex commands; `--help` / `--version` |
+| `src/cli.ts` | npm `cc-hud` bin: no args → renderer (help on a TTY); `<action> agy` → Antigravity CLI commands; `<action> codex` → Codex commands; `--help` / `--version` |
+| `src/agy.ts` | `setup` / `check` / `restore` of `statusLine` in `~/.gemini/antigravity-cli/settings.json` (no `padding`, backup `cc-hud-agy.json`, mode 600) |
 | `src/codex-rpc.ts` | One temporary `codex app-server --stdio`: version gate, JSON-RPC, `readUserLayer` / `writeUserLayer`, 10 s deadline, kill on exit |
 | `src/codex.ts` | `setup` / `check` / `restore` of `tui.status_line`, single-field backup `cc-hud-native.json` |
 | `src/codex-theme.ts`, `assets/cc-hud.tmTheme` | Optional theme: `tui.theme` + `tui.status_line_use_colors`, theme file install with hash-tracked refresh, separate backup / restore |

@@ -262,4 +262,88 @@ describe('dist/index.js end-to-end', () => {
     assert.equal(r.out, '[Fable 5.1] █░░░░░░░░░ 10% │ notes');
     assert.ok(r.ms < 1900, `took ${r.ms}ms`);
   });
+
+  it('renders an Antigravity CLI payload with model.effort, quota, subagents and terminal_width', async () => {
+    const r = await run(JSON.stringify({
+      product: 'antigravity',
+      model: { id: 'gemini-helium-high', display_name: 'Gemini Helium (High)', effort: 'high' },
+      context_window: {
+        used_percentage: 14.24,
+        context_window_size: 1_048_576,
+        current_usage: { input_tokens: 63382, cache_read_input_tokens: 20857 },
+      },
+      quota: {
+        'gemini-5h': { remaining_fraction: 0.98 },
+        'gemini-weekly': { remaining_fraction: 0.8 },
+        'claude-weekly': { remaining_fraction: 0.5 },
+        'off-bucket': { remaining_fraction: 0.1, disabled: true },
+        'amount-only': { remaining_amount: 42 },
+      },
+      subagents: [
+        { name: 'research-1', role: 'Codebase Researcher', status: 'running' },
+        { name: 'research-2', role: 'Codebase Researcher', status: 'running' },
+        { name: 'done-1', role: 'Planner', status: 'completed' },
+      ],
+      workspace: { current_dir: plainDir },
+    }), home);
+    assert.equal(r.code, 0);
+    assert.equal(
+      r.out,
+      '[Gemini Helium · High] █▍░░░░░░░░ 14% (1M) │ 5h:2% │ 7d:20% │ claude weekly:50% │ notes\n◐ Codebase Researcher×2',
+    );
+  });
+
+  it('falls back to Antigravity when model is null and shows —% before first response', async () => {
+    const r = await run(JSON.stringify({
+      product: 'antigravity',
+      model: null,
+      context_window: { used_percentage: 0, context_window_size: 0, current_usage: null },
+    }), home);
+    assert.equal(r.code, 0);
+    assert.equal(r.out, '[Antigravity] ░░░░░░░░░░ —%');
+  });
+
+  it('isolates agy payloads from ANTHROPIC_* collectors and Claude transcript parsing', async () => {
+    const transcript = join(home, 'agy-ignored.jsonl');
+    writeFileSync(transcript, JSON.stringify({
+      type: 'assistant',
+      effort: 'max',
+      message: { content: [{ type: 'tool_use', id: 'toolu_agy', name: 'Agent', input: { subagent_type: 'Explore' } }] },
+    }) + '\n');
+    const r = await run(JSON.stringify({
+      product: 'antigravity',
+      model: { id: 'Gemini 4 Hydrogen (Low)', display_name: 'Gemini 4 Hydrogen (Low)', effort: 'low' },
+      context_window: { used_percentage: 10, current_usage: { input_tokens: 1 } },
+      transcript_path: transcript,
+      subagents: [],
+      vcs: { type: 'jj', branch: 'main', dirty: true },
+      workspace: { current_dir: plainDir },
+    }), home, {
+      ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic',
+      ANTHROPIC_AUTH_TOKEN: 'sk-should-not-be-used',
+    });
+    assert.equal(r.code, 0);
+    assert.equal(r.out, '[Gemini 4 Hydrogen · Low] █░░░░░░░░░ 10% │ notes · main*');
+  });
+
+  it('fits agy lines using terminal_width when COLUMNS is unset', async () => {
+    const r = await run(JSON.stringify({
+      product: 'antigravity',
+      model: { id: 'Gemini Helium (High)', display_name: 'Gemini Helium (High)', effort: 'high' },
+      context_window: { used_percentage: 18, context_window_size: 1_048_576, current_usage: { input_tokens: 1 } },
+      quota: {
+        'gemini-5h': { remaining_fraction: 0.9, reset_in_seconds: 3600 },
+        'gemini-weekly': { remaining_fraction: 0.65, reset_in_seconds: 86400 * 3 },
+      },
+      workspace: { current_dir: plainDir },
+      terminal_width: 60,
+    }), home);
+    assert.equal(r.code, 0);
+    assert.ok(!r.out.includes('\n'));
+    assert.ok(r.out.length <= 56, `expected <= 56 chars, got ${r.out.length}: ${r.out}`);
+    assert.ok(r.out.includes('Gemini Helium'));
+    assert.ok(r.out.includes('18%'));
+    assert.ok(r.out.includes('5h:10%'));
+    assert.ok(r.out.includes('7d:35%'));
+  });
 });

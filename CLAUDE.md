@@ -2,7 +2,7 @@
 
 ## 项目概述
 
-cc-hud — 精简的 Claude Code 状态栏插件：平时一行，显示模型名称、思考深度（effort）、上下文用量、速率限制（5h / 7d / spend cap）、顶级模型周用量、工作区（目录 · 分支）；有子代理运行时多出第二行列出它们。另提供 Codex CLI 原生 footer 的一次性预设（见下文「Codex CLI 原生 footer 预设」）。
+cc-hud — 精简的 Claude Code 与 Antigravity CLI (`agy`) 状态栏插件：平时一行，显示模型名称、思考深度（effort）、上下文用量、速率限制（5h / 7d / spend cap）、顶级模型周用量、工作区（目录 · 分支）；有子代理运行时多出第二行列出它们。另提供 Codex CLI 原生 footer 的一次性预设（见下文「Codex CLI 原生 footer 预设」）。
 
 面向 AI agent 的英文参考在 `AGENTS.md`（运行契约、读写的文件 / 进程 / 网络端点、环境变量、验证与调试步骤、改代码要守的不变量）。改动行为或接口时，README / AGENTS.md / 本文件一起更新。
 
@@ -23,7 +23,7 @@ cc-hud — 精简的 Claude Code 状态栏插件：平时一行，显示模型�
 .claude-plugin/plugin.json  — Claude Code 插件清单
 commands/setup.md           — 安装配置命令（v0.5.0+ 写 launcher 到 <cfg>/bin/；cfg = $CLAUDE_CONFIG_DIR 或 ~/.claude）
 src/
-  index.ts                  — 入口：stdin → 解析 → 渲染 → stdout（全程只写一次 stdout；异常和 2s 超时路径都输出仅含 stdin 数据的行；读 COLUMNS 环境变量得到终端宽度传给 render）
+  index.ts                  — 入口：stdin → 解析 → 渲染 → stdout（全程只写一次 stdout；异常和 2s 超时路径都输出仅含 stdin 数据的行；兼容 Claude Code 与 Antigravity CLI `agy` 的 stdin 协议：`model.effort`、`quota` 剩余比例转已用、`subagents` 数组、`terminal_width`；`agy` 模式下跳过 Claude transcript 和 `ANTHROPIC_*` 采集器避免串味）
   stdin.ts                  — 解析 stdin JSON（非普通对象一律视为 {}）
   transcript.ts             — 思考深度（effort）来自 transcript 尾部 64KB；活跃 agent 来自 <session>/subagents/agent-*.meta.json（Claude Code 异步启动 agent 时写入，结束时标 finished；15 分钟无心跳视为死亡），旧版同步 agent 仍走 transcript；每个 agent 的实际模型 / 深度读它自己的 agent-*.jsonl（api-request 的 params.model / output_config.effort 或 assistant 行；尾部 64KB 优先，读不到再读头部 256KB；meta.pickedEffortModel 是父会话模型，不能用）
   render.ts                 — 紧凑渲染（1/8 精度进度条 + ANSI 颜色；自由文本先剥控制字符）。主行不含 agent；有 agent 运行时在主行后加 `\n` 输出第二行 `◐ General×3 · Explore×2 [Haiku 5.5·Med] · Plan [Low] +2`：整行一个 ◐、条目间 ` · `；啰嗦的内置类型用别名（general-purpose → General、claude-code-guide → Guide、web-fetch → Fetch、statusline-setup → Statusline），去掉插件命名空间，首字母大写，24 字符上限；标签只写与主会话不同的部分（模型和深度都相同不显示，仅深度不同只写深度，无模型 / inherit 视为主会话模型）；同名 + 同标签合并 ×N；宽度预算 = COLUMNS − 8（Claude Code 两侧留白 4 + setup 写的 padding 2×2），读不到 COLUMNS 按 100 列，放不下的折叠成 +N，第一条必显示。主行按同一预算收缩（fitMainLine）：按 SHRINK 顺序逐步放弃直到放得下——次要限额的倒计时 → 7d 倒计时 → 5h 倒计时 → 进度条 10 格变 5 格 → 只留百分比 → 分支名中间截断（≥ 12 字符）→ 目录名同理 → (1M) → 未知限额窗口 → 顶级模型周用量 → 分支 → 深度 → 工作区 → extra；然后从后往前把其实不需要的步骤收回（最有价值的先），仍被截断的名字长到剩余空间；模型名、上下文百分比、5h / 7d / spend 百分比永不丢；宽度按显示列算（CJK / emoji 算 2 列）；读不到 COLUMNS 时主行完整输出
@@ -36,7 +36,8 @@ src/
   env.ts                    — 布尔环境变量开关（"" / "0" / "false" 视为关）
   balance.ts / glm.ts / mmx.ts  — DeepSeek / GLM / MiniMax 余额或配额采集：只剩后端判定 + 响应解析，缓存与拉取走 cache.cachedInline + http.fetchJsonNative（未命中时 tick 内拉取，1.2s 预算，失败退回旧值）；mmx 的 5h / 7d 各自判断 outlived，已重置的那个窗口留空，两个都重置则整体为 null
   types.ts                  — 类型定义
-  cli.ts                    — npm bin 入口：无参数走 index.ts（TTY 上打印帮助）；`<action> codex` 分发到 Codex 命令；--help / --version
+  cli.ts                    — npm bin 入口：无参数走 index.ts（TTY 上打印帮助）；`<action> agy` / `<action> codex` 分发到对应配置命令；--help / --version
+  agy.ts                    — Antigravity CLI (`agy`) statusLine setup / check / restore（只改 `~/.gemini/antigravity-cli/settings.json` 的 `statusLine`，不写 `padding`，单字段备份 `cc-hud-agy.json` 0600，拒绝覆盖用户事后手动修改）
   codex-rpc.ts              — 临时 `codex app-server --stdio`：版本门槛、JSON-RPC、readUserLayer / writeUserLayer、10s 超时、退出即杀
   codex.ts                  — Codex footer setup / check / restore（只改 tui.status_line，单字段备份 cc-hud-native.json）
   codex-theme.ts            — 可选主题：tui.theme + status_line_use_colors，主题文件按 sha256 跟踪刷新，独立备份 / 恢复

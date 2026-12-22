@@ -13,8 +13,24 @@ export interface SpendLimitWindow extends RateWindow {
   period?: 'daily' | 'weekly' | 'monthly' | string | null;
 }
 
+// Antigravity CLI (`agy`) quota bucket — reports remaining fraction instead of used percentage.
+export interface AgyQuotaBucket {
+  remaining_fraction?: number | null;
+  remaining_amount?: number | null;
+  reset_time?: string | null;       // ISO 8601 timestamp
+  reset_in_seconds?: number | null; // seconds until reset
+  disabled?: boolean | null;
+}
+
+export interface AgySubagent {
+  name?: string | null;
+  role?: string | null;
+  status?: string | null; // "running" | "completed"
+}
+
 export interface StdinData {
-  model?: { id?: string; display_name?: string };
+  product?: string; // "antigravity" on Antigravity CLI
+  model?: { id?: string; display_name?: string; effort?: string | null } | null;
   context_window?: {
     context_window_size?: number;
     used_percentage?: number | null;
@@ -33,7 +49,15 @@ export interface StdinData {
     seven_day?: RateWindow | null;
     spend_limit?: SpendLimitWindow | null;
   } & Record<string, RateWindow | SpendLimitWindow | null | undefined>) | null;
+  quota?: Record<string, AgyQuotaBucket | null | undefined> | null;
+  subagents?: AgySubagent[] | null;
+  terminal_width?: number | null;
   effort?: { level?: string | null } | null; // absent when the model has no effort control
+  vcs?: {
+    type?: string | null;
+    branch?: string | null;
+    dirty?: boolean | null;
+  } | null;
   transcript_path?: string;
   cwd?: string;
   session_id?: string;

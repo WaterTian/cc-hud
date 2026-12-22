@@ -353,12 +353,12 @@ function mainLine(data, fit) {
     return segments.join(` ${OVERLAY}│${RESET} `);
 }
 const RESERVED_COLUMNS = 8; // Claude Code's own side spacing (4) + the `padding: 2` /cc-hud:setup writes
-// `columns` is the terminal width when Claude Code reports it (COLUMNS).
-// Known → both lines are fitted to it; unknown → the main line is drawn in
-// full and the agent line gets AGENT_WIDTH.
-export function render(data, columns) {
+// `columns` is the terminal width when reported (COLUMNS or agy's terminal_width).
+// Known → both lines are fitted to it minus `reserved` side columns; unknown →
+// the main line is drawn in full and the agent line gets AGENT_WIDTH.
+export function render(data, columns, reserved = RESERVED_COLUMNS) {
     const budget = columns != null && Number.isFinite(columns) && columns > 0
-        ? Math.floor(columns) - RESERVED_COLUMNS
+        ? Math.floor(columns) - reserved
         : null;
     const line = budget != null ? fitMainLine(data, budget) : mainLine(data, FULL);
     // Agents get a second line, present only while some run: the main line is
