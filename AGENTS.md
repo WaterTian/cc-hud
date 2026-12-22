@@ -71,8 +71,9 @@ optionally `rm -rf ~/.cache/cc-hud`.
 and point `statusLine.command` at `node "<absolute path>/dist/index.js"`; `/cc-hud:setup`
 leaves such a command untouched.
 
-**Codex CLI** is a different install path and config file — see
-[Codex native footer](#codex-native-footer) below.
+**Antigravity CLI (`agy`)** and **Codex CLI** use different install paths and config files —
+`cc-hud setup|check|restore agy` manages `~/.gemini/antigravity-cli/settings.json`, and
+Codex is documented under [Codex native footer](#codex-native-footer) below.
 
 ## Runtime contract
 
@@ -88,7 +89,8 @@ command output and nonzero exit codes on failure.
   context, limits, no collector segments). It is one line, or two while subagents run (the
   agent line; Claude Code shows each stdout line as a status-bar row). Nothing else may add a line.
 - **Width**: with `COLUMNS` set, the main line is fitted to `COLUMNS − 8` (`fitMainLine` in
-  `src/render.ts`). Shrink steps are applied in order until it fits — countdowns of the top-model /
+  `src/render.ts`); on `agy`, when `COLUMNS` is unset and `terminal_width` is present in stdin,
+  it fits to `terminal_width − 4`. Shrink steps are applied in order until it fits — countdowns of the top-model /
   spend / unknown windows, 7d countdown, 5h countdown, bar 10 → 5 cells, bar → bare percentage,
   branch name cut in the middle (≥ 12 chars), folder name likewise, `(1M)`, unknown windows,
   top-model gauge, branch, depth, workspace, extra — then every earlier step that is not needed
@@ -172,7 +174,7 @@ Boolean switches: `""`, `0`, `false` mean off; anything else means on (`src/env.
 | `.claude-plugin/plugin.json`, `marketplace.json` | Claude Code plugin + marketplace manifests (version bumped together with `package.json` and the root `plugin.json`) |
 | `plugin.json`, `skills/codex-setup/` | Codex plugin manifest and onboarding skill (Claude Code also loads the skill; its description defers to `/cc-hud:setup`); the existing marketplace repo serves both |
 | `dist/` | Compiled output — **committed**; CI fails if it drifts from `src/` |
-| `tests/` | `node:test` unit + end-to-end tests (`tests/index.test.ts` runs the real `dist/index.js`) |
+| `tests/` | `node:test` unit + end-to-end tests (`tests/index.test.ts` runs the real `dist/index.js`, `tests/agy.test.ts` covers `agy` setup / check / restore) |
 | `.github/workflows/ci.yml` | ubuntu / windows / macos × Node 22 / 24 suite, dist-sync check, Node 18 / 20 runtime smoke (both entries + `--help`) |
 | `.github/ISSUE_TEMPLATE/` | Issue forms (`bug_report.yml`, `feature_request.yml`) and `config.yml`, which sends security reports to the private advisory form |
 | `CONTRIBUTING.md`, `SECURITY.md` | Contributor guide (issue first for a new segment / backend / network call / dependency; links to the invariants below) and security policy (what is sensitive, private vulnerability reporting). Both link to headings in this file — keep `Invariants`, `Files, processes, network`, `Development`, `Codex native footer` and `Install for a user` named as they are, or update the links |

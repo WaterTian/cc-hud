@@ -47,7 +47,7 @@ plugin.json                 — Codex 插件清单（根目录；版本号与另
 skills/codex-setup/SKILL.md — Codex onboarding skill（跑 dist/cli.js … codex）
 assets/cc-hud.tmTheme       — 可选 Codex 主题文件
 dist/                       — 编译输出（提交到仓库，CI 校验与 src 同步）
-tests/*.test.ts(.cjs)       — node:test 单元 + 端到端测试（render / model / transcript / git / http / cache / env / claude / balance / glm / mmx / launcher / index / codex；codex-live 需 CC_HUD_CODEX_LIVE_TEST=1；fixtures/fake-codex.cjs 模拟 app-server；测试里现写的可执行脚本要先执行一次再计时——macOS 首次执行新文件要审查，空闲约 125ms、高负载超 1s（2026-12 实测），这段时间算在 git 预算（默认 1500ms）里：挂死的假 git 可能还没装上 trap 就被杀掉，慢的假 git（git.test.ts 里 sleep 0.9）会被误判超时，所以 index.test.ts / git.test.ts 的假 git 都先用 `--warm` 预热；查负载敏感的用例就同时跑 4 个 `node scripts/test.cjs`，2 个不够）
+tests/*.test.ts(.cjs)       — node:test 单元 + 端到端测试（render / model / transcript / git / http / cache / env / claude / balance / glm / mmx / launcher / index / agy / codex；codex-live 需 CC_HUD_CODEX_LIVE_TEST=1；fixtures/fake-codex.cjs 模拟 app-server；测试里现写的可执行脚本要先执行一次再计时——macOS 首次执行新文件要审查，空闲约 125ms、高负载超 1s（2026-12 实测），这段时间算在 git 预算（默认 1500ms）里：挂死的假 git 可能还没装上 trap 就被杀掉，慢的假 git（git.test.ts 里 sleep 0.9）会被误判超时，所以 index.test.ts / git.test.ts 的假 git 都先用 `--warm` 预热；查负载敏感的用例就同时跑 4 个 `node scripts/test.cjs`，2 个不够）
 .claude-plugin/marketplace.json — marketplace 入口（`/plugin marketplace add WaterTian/cc-hud` 读它；发版时和 plugin.json 一起 bump）
 .github/workflows/ci.yml    — CI：ubuntu / windows / macos × node 22 / 24 测试矩阵 + dist 同步检查 + node 18 / 20 运行时 smoke
 .github/ISSUE_TEMPLATE/     — issue 表单（bug_report.yml / feature_request.yml）+ config.yml（安全问题引到私密漏洞报告）
@@ -67,6 +67,9 @@ Claude Code → stdin JSON → cc-hud → stdout → 状态栏
            ↘ git symbolic-ref / status（目录 · 分支*，每次调用 1500ms 预算，CC_HUD_GIT_TIMEOUT_MS 可改）
            ↘ ~/.cache/cc-hud/claude-plan.json（只读；过期则 spawn detached refresh.js 后台拉取写回）
 
+Antigravity CLI → stdin JSON（product: antigravity）→ cc-hud → stdout → 状态栏（读 model.effort / quota / subagents / terminal_width，跳过 Claude transcript 与 ANTHROPIC_* 采集器；仅 vcs.type === git 时调 git）
+Antigravity 配置（仅显式命令）：cc-hud setup|check|restore agy → 原子更新 ~/.gemini/antigravity-cli/settings.json 的 statusLine（备份 cc-hud-agy.json，0600，不写 padding）
+
 Codex（仅显式命令，与 tick 无关）：cc-hud <action> codex → 临时 codex app-server --stdio → config/read → config/batchWrite → $CODEX_HOME/config.toml（只动 tui.status_line / tui.theme / tui.status_line_use_colors）
 ```
 
@@ -78,7 +81,7 @@ Codex（仅显式命令，与 tick 无关）：cc-hud <action> codex → 临时 
 - **2s 硬超时** — setTimeout + unref()，超时先输出仅含 stdin 数据的行再退出，不阻塞 Claude Code 也不留空白；第三方采集器的 inline fetch 预算 1.2s，超时只丢该段不丢整行，失败后 30s 冷却不每 tick 重试；git 每次调用预算默认 1500ms（两次并发，所以也是工作区段的最坏耗时；Windows 上单次 git 实测 0.7–1.3s，原来的 800ms 会让分支消失），超时只丢分支 / 脏标记（`?`），`CC_HUD_GIT_TIMEOUT_MS` 可调到 100–1900，上限留在 2s 硬超时之内
 - **只写一次 stdout** — Claude Code 把 stdout 的每一行都显示成状态栏的一行，所以唯一允许的第二行是 render 输出的 agent 行（仅 agent 运行时）；主行在有无 agent 时完全相同；emit 用 writeSync 同步写（macOS / Windows 的管道是异步的，超时路径紧接着 exit），异常路径输出 stdin 能算出的部分，最差 `[Claude]`
 - **所有 IO try-catch** — 失败静默降级，不崩溃
-- **按终端宽度收缩** — 宽度只来自 COLUMNS 环境变量（Claude Code 为状态栏命令设置；进程没有 TTY，不要用 stty / tput）；新增段要在 render.ts 的 SHRINK 里排位置
+- **按终端宽度收缩** — 宽度主要来自 COLUMNS 环境变量（Claude Code 为状态栏命令设置；进程没有 TTY，不要用 stty / tput）；`agy` 载荷在 `COLUMNS` 未设置时回退 stdin `terminal_width` 并预留 4 列（Claude Code 预留 8 列）；新增段要在 render.ts 的 SHRINK 里排位置
 - **tick 内零网络（官方后端）** — claude.ts 只读缓存，网络请求全部由 detached 刷新子进程完成；OAuth usage 接口的 WAF 会 403 拦截 Node TLS 指纹，需 curl 回退（2026-07 实测）
 
 ## Codex CLI 原生 footer 预设
