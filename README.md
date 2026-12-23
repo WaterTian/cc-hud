@@ -176,7 +176,7 @@ Add to `~/.claude/settings.json`:
 
 ## Antigravity CLI (`agy`)
 
-cc-hud reads Antigravity CLI's `statusLine` JSON directly — `model.effort`, `quota` buckets (`remaining_fraction` converted to used percentage, e.g. `gemini-5h` → `5h`, `gemini-weekly` → `7d`, disabled or amount-only buckets skipped), running `subagents`, and `terminal_width` (reserving 4 side columns instead of Claude Code's 8). It skips Claude transcript scanning and `ANTHROPIC_*` collectors when `product` is `antigravity`.
+cc-hud reads Antigravity CLI's `statusLine` JSON directly — `model.effort`, `quota` buckets (`remaining_fraction` converted to used percentage, e.g. `gemini-5h` → `5h`, `gemini-weekly` → `7d`, disabled or amount-only buckets skipped), running `subagents`, and `terminal_width` (reserving 4 side columns instead of Claude Code's 8). These fields are read only when `product` is `antigravity`, which also skips Claude transcript scanning and `ANTHROPIC_*` collectors; a Claude Code payload is never treated as `agy`, even if it carries a field of the same name.
 
 Via npm (`npm i -g cc-hud`) or a checkout (`node dist/cli.js …`):
 

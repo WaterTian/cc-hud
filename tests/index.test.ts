@@ -346,4 +346,36 @@ describe('dist/index.js end-to-end', () => {
     assert.ok(r.out.includes('5h:10%'));
     assert.ok(r.out.includes('7d:35%'));
   });
+
+  it('ignores agy-only fields on a Claude Code payload (no product)', async () => {
+    const transcript = join(home, 'claude-with-agy-fields.jsonl');
+    writeFileSync(transcript, JSON.stringify({
+      type: 'assistant',
+      effort: 'max',
+      message: { content: [{ type: 'tool_use', id: 'toolu_c', name: 'Agent', input: { subagent_type: 'Explore', model: 'haiku' } }] },
+    }) + '\n');
+    const claude = {
+      model: { id: 'claude-fable-5-1' },
+      context_window: { used_percentage: 10, current_usage: { input_tokens: 1 } },
+      transcript_path: transcript,
+      workspace: { current_dir: plainDir },
+    };
+    // Same names as agy's fields: each would change the line if read here
+    // (effort, 5h / 7d, the agent line, width fitting, a branch on a non-git dir).
+    const withAgyFields = {
+      ...claude,
+      model: { ...claude.model, effort: 'low' },
+      quota: { 'gemini-5h': { remaining_fraction: 0.2 }, 'gemini-weekly': { remaining_fraction: 0.4 } },
+      subagents: [{ name: 'p-1', role: 'Planner', status: 'running' }],
+      terminal_width: 30,
+      vcs: { type: 'git', branch: 'not-from-git', dirty: true },
+    };
+    const [plain, mixed] = await Promise.all([
+      run(JSON.stringify(claude), home),
+      run(JSON.stringify(withAgyFields), home),
+    ]);
+    assert.equal(plain.out, '[Fable 5.1 · Max] █░░░░░░░░░ 10% │ notes\n◐ Explore [Haiku]');
+    assert.equal(mixed.code, 0);
+    assert.equal(mixed.out, plain.out);
+  });
 });

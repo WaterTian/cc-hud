@@ -23,7 +23,7 @@ cc-hud — 精简的 Claude Code 与 Antigravity CLI (`agy`) 状态栏插件：�
 .claude-plugin/plugin.json  — Claude Code 插件清单
 commands/setup.md           — 安装配置命令（v0.5.0+ 写 launcher 到 <cfg>/bin/；cfg = $CLAUDE_CONFIG_DIR 或 ~/.claude）
 src/
-  index.ts                  — 入口：stdin → 解析 → 渲染 → stdout（全程只写一次 stdout；异常和 2s 超时路径都输出仅含 stdin 数据的行；兼容 Claude Code 与 Antigravity CLI `agy` 的 stdin 协议：`model.effort`、`quota` 剩余比例转已用、`subagents` 数组、`terminal_width`；`agy` 模式下跳过 Claude transcript 和 `ANTHROPIC_*` 采集器避免串味）
+  index.ts                  — 入口：stdin → 解析 → 渲染 → stdout（全程只写一次 stdout；异常和 2s 超时路径都输出仅含 stdin 数据的行；兼容 Claude Code 与 Antigravity CLI `agy` 的 stdin 协议：`model.effort`、`quota` 剩余比例转已用、`subagents` 数组、`terminal_width`、`vcs`；这些 agy 字段只在 `product` 以 `antigravity` 开头时读取（isAntigravity，不按字段形状猜），Claude Code 载荷即使带了同名字段也照旧走 transcript / git / rate_limits / COLUMNS，tests/index.test.ts 有用例钉住；`agy` 模式下跳过 Claude transcript 和 `ANTHROPIC_*` 采集器避免串味）
   stdin.ts                  — 解析 stdin JSON（非普通对象一律视为 {}）
   transcript.ts             — 思考深度（effort）来自 transcript 尾部 64KB；活跃 agent 来自 <session>/subagents/agent-*.meta.json（Claude Code 异步启动 agent 时写入，结束时标 finished；15 分钟无心跳视为死亡），旧版同步 agent 仍走 transcript；每个 agent 的实际模型 / 深度读它自己的 agent-*.jsonl（api-request 的 params.model / output_config.effort 或 assistant 行；尾部 64KB 优先，读不到再读头部 256KB；meta.pickedEffortModel 是父会话模型，不能用）
   render.ts                 — 紧凑渲染（1/8 精度进度条 + ANSI 颜色；自由文本先剥控制字符）。主行不含 agent；有 agent 运行时在主行后加 `\n` 输出第二行 `◐ General×3 · Explore×2 [Haiku 5.5·Med] · Plan [Low] +2`：整行一个 ◐、条目间 ` · `；啰嗦的内置类型用别名（general-purpose → General、claude-code-guide → Guide、web-fetch → Fetch、statusline-setup → Statusline），去掉插件命名空间，首字母大写，24 字符上限；标签只写与主会话不同的部分（模型和深度都相同不显示，仅深度不同只写深度，无模型 / inherit 视为主会话模型）；同名 + 同标签合并 ×N；宽度预算 = COLUMNS − 8（Claude Code 两侧留白 4 + setup 写的 padding 2×2），读不到 COLUMNS 按 100 列，放不下的折叠成 +N，第一条必显示。主行按同一预算收缩（fitMainLine）：按 SHRINK 顺序逐步放弃直到放得下——次要限额的倒计时 → 7d 倒计时 → 5h 倒计时 → 进度条 10 格变 5 格 → 只留百分比 → 分支名中间截断（≥ 12 字符）→ 目录名同理 → (1M) → 未知限额窗口 → 顶级模型周用量 → 分支 → 深度 → 工作区 → extra；然后从后往前把其实不需要的步骤收回（最有价值的先），仍被截断的名字长到剩余空间；模型名、上下文百分比、5h / 7d / spend 百分比永不丢；宽度按显示列算（CJK / emoji 算 2 列）；读不到 COLUMNS 时主行完整输出
@@ -67,7 +67,7 @@ Claude Code → stdin JSON → cc-hud → stdout → 状态栏
            ↘ git symbolic-ref / status（目录 · 分支*，每次调用 1500ms 预算，CC_HUD_GIT_TIMEOUT_MS 可改）
            ↘ ~/.cache/cc-hud/claude-plan.json（只读；过期则 spawn detached refresh.js 后台拉取写回）
 
-Antigravity CLI → stdin JSON（product: antigravity）→ cc-hud → stdout → 状态栏（读 model.effort / quota / subagents / terminal_width，跳过 Claude transcript 与 ANTHROPIC_* 采集器；仅 vcs.type === git 时调 git）
+Antigravity CLI → stdin JSON（product: antigravity，agy 只按这个字段判定）→ cc-hud → stdout → 状态栏（读 model.effort / quota / subagents / terminal_width，跳过 Claude transcript 与 ANTHROPIC_* 采集器；仅 vcs.type === git 时调 git）
 Antigravity 配置（仅显式命令）：cc-hud setup|check|restore agy → 原子更新 ~/.gemini/antigravity-cli/settings.json 的 statusLine（备份 cc-hud-agy.json，0600，不写 padding）
 
 Codex（仅显式命令，与 tick 无关）：cc-hud <action> codex → 临时 codex app-server --stdio → config/read → config/batchWrite → $CODEX_HOME/config.toml（只动 tui.status_line / tui.theme / tui.status_line_use_colors）

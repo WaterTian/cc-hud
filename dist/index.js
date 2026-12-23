@@ -22,13 +22,20 @@ const FALLBACK = {
     workspace: null, extra: null,
 };
 const num = (v) => typeof v === 'number' && Number.isFinite(v) ? v : null;
+// Antigravity CLI identifies itself with `product`. Every agy-only stdin field
+// (quota, subagents, terminal_width, vcs, model.effort) is read only behind
+// this check, so a Claude Code payload that ever grows a field of the same name
+// keeps the Claude path (transcript effort / agents, git, COLUMNS).
+const isAntigravity = (data) => typeof data.product === 'string' && data.product.startsWith('antigravity');
 // Terminal width: Claude Code sets COLUMNS; Antigravity CLI sends terminal_width
-// in stdin JSON. Absent / junk → unknown.
+// in stdin JSON (used only on agy, when COLUMNS is unset). Absent / junk → unknown.
 function terminalColumns(data) {
     const n = Number.parseInt(process.env.COLUMNS ?? '', 10);
     if (Number.isFinite(n) && n > 0)
         return n;
-    const w = num(data?.terminal_width);
+    if (!data || !isAntigravity(data))
+        return null;
+    const w = num(data.terminal_width);
     return w != null && w > 0 ? Math.floor(w) : null;
 }
 // Antigravity CLI reports live terminal_width without Claude Code's padding: 2
@@ -58,7 +65,6 @@ function emit(text) {
         console.log(text);
     }
 }
-const isAntigravity = (data) => typeof data.product === 'string' && data.product.startsWith('antigravity');
 const folderName = (dir) => dir.split(/[\\/]/).filter(Boolean).pop() || dir;
 function readExtraFile() {
     const file = process.env.CC_HUD_EXTRA_FILE;
@@ -181,17 +187,20 @@ function fromStdin(data) {
     const size = num(data.context_window?.context_window_size);
     const hasModel = !!(data.model?.display_name || data.model?.id);
     const modelName = shortModelName(data.model?.display_name, data.model?.id);
-    const limits = data.rate_limits && typeof data.rate_limits === 'object'
-        ? {
-            fiveHourPercent: num(data.rate_limits.five_hour?.used_percentage),
-            sevenDayPercent: num(data.rate_limits.seven_day?.used_percentage),
-            fiveHourResetsAt: toMs(data.rate_limits.five_hour?.resets_at),
-            sevenDayResetsAt: toMs(data.rate_limits.seven_day?.resets_at),
-            ...splitLimits(data.rate_limits),
-        }
-        : parseAgyQuota(data.quota);
+    const rl = data.rate_limits;
+    // agy without a rate_limits object → its quota buckets; everything else
+    // (Claude Code always) → rate_limits only.
+    const limits = agy && !(rl && typeof rl === 'object')
+        ? parseAgyQuota(data.quota)
+        : {
+            fiveHourPercent: num(rl?.five_hour?.used_percentage),
+            sevenDayPercent: num(rl?.seven_day?.used_percentage),
+            fiveHourResetsAt: toMs(rl?.five_hour?.resets_at),
+            sevenDayResetsAt: toMs(rl?.seven_day?.resets_at),
+            ...splitLimits(rl),
+        };
     const effort = (typeof data.effort?.level === 'string' && data.effort.level) ||
-        (typeof data.model?.effort === 'string' && data.model.effort) ||
+        (agy && typeof data.model?.effort === 'string' && data.model.effort) ||
         null;
     return {
         ...FALLBACK,
@@ -200,7 +209,7 @@ function fromStdin(data) {
         // that don't carry it (Fable 5.1 on a 1M window reports 1000000 here).
         modelVariant: modelName.variant ?? (size != null && size >= 1_000_000 ? `${Math.round(size / 1_000_000)}M` : null),
         contextPercent: contextPercent(data.context_window),
-        agents: parseAgySubagents(data.subagents),
+        agents: agy ? parseAgySubagents(data.subagents) : [],
         fiveHourPercent: limits.fiveHourPercent,
         sevenDayPercent: limits.sevenDayPercent,
         fiveHourResetsAt: limits.fiveHourResetsAt,
@@ -226,7 +235,7 @@ async function main() {
     const hasRateLimits = !agy && !!rl && typeof rl === 'object' && !!(rl.five_hour || rl.seven_day || rl.spend_limit);
     const dir = data.workspace?.current_dir ?? data.cwd;
     const knownBranch = data.worktree?.branch ??
-        (typeof data.vcs?.branch === 'string' && data.vcs.branch ? data.vcs.branch : null);
+        (agy && typeof data.vcs?.branch === 'string' && data.vcs.branch ? data.vcs.branch : null);
     const workspaceTask = agy && (!data.vcs || (data.vcs.type && data.vcs.type !== 'git'))
         ? Promise.resolve(dir ? {
             name: folderName(dir),
@@ -240,7 +249,7 @@ async function main() {
     // On Antigravity CLI, skip Claude transcript scanning and Anthropic/3P
     // collectors so unrelated ANTHROPIC_* env vars never leak into agy's bar.
     const [{ agents, effort: transcriptEffort }, plan, workspace, extra, mmQuota,] = await Promise.all([
-        agy || Array.isArray(data.subagents)
+        agy
             ? Promise.resolve({ agents: base.agents, effort: null })
             : parseTranscript(data.transcript_path),
         getClaudePlan(hasRateLimits),
